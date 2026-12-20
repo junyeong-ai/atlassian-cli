@@ -10,11 +10,11 @@
 //!   Code + PKCE, user-delegated).
 //! - [`AuthStrategy`] is the runtime contract — each variant resolves to a
 //!   `Box<dyn AuthStrategy>` that produces auth headers, builds URLs, and
-//!   probes identity. `ApiClient` holds an `Arc<dyn AuthStrategy>` and never
-//!   matches on the variant.
+//!   probes identity. `ApiClient` holds an `Arc<dyn AuthStrategy>` and sends
+//!   every request through it.
 //!
-//! Adding a method is one module + one enum variant — no `ApiClient` or
-//! call-site changes.
+//! Adding a method is one enum variant and one strategy module; the compiler
+//! then names each `match` that resolves, validates, renders or explains it.
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};

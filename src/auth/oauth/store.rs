@@ -606,6 +606,14 @@ fn remove_credentials_file_unlocked(path: &std::path::Path) -> Result<bool> {
     Ok(true)
 }
 
+/// Hold the exclusive lock every change to the token file takes, or `None`
+/// where the directory that would hold it does not exist.
+///
+/// The lock is a file of its own, because the token file is replaced by a
+/// rename and a lock on it would go with the old contents. It holds no
+/// credentials and is never deleted: a process still holding the deleted file
+/// and one that created its successor would each believe they had the lock, and
+/// the later save would drop the other's tokens.
 fn lock_credentials_file(path: &std::path::Path) -> Result<Option<fs::File>> {
     let mut name = path.as_os_str().to_os_string();
     name.push(".lock");

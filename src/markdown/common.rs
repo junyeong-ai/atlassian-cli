@@ -2,7 +2,9 @@ use pulldown_cmark::{Options, Parser};
 
 /// The Markdown that writes accept: CommonMark with GitHub's tables and
 /// strikethrough. Both converters parse through here so the two products agree
-/// on what a document means.
+/// on what a document means. Task lists and other extensions stay literal text
+/// until the ADF and storage format they would produce is verified against the
+/// products.
 pub fn parse_markdown(markdown: &str) -> Parser<'_> {
     Parser::new_ext(
         markdown,

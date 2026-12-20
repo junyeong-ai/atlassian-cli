@@ -1,8 +1,7 @@
 //! `AuthStrategy` — the runtime auth contract.
 //!
 //! `ApiClient` holds `Arc<dyn AuthStrategy>`. Each variant of `AuthConfig`
-//! resolves into one impl. Adding a method means writing one trait impl;
-//! `ApiClient` and the CLI handlers never branch on the variant.
+//! resolves into one impl, so sending a request never depends on the variant.
 
 use crate::auth::AuthMethod;
 use crate::client::Service;

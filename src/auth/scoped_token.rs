@@ -81,12 +81,7 @@ impl ScopedTokenStrategy {
 
     /// The `tenant_info` round trip. Deliberately unauthenticated: the
     /// credential belongs to the gateway, and this origin is exactly where an
-    /// API token with scopes is silently ignored.
-    ///
-    /// Redirects are left on the shared client's default policy, unlike the
-    /// OAuth token exchange which hard-disables them. The reason they are
-    /// dangerous there — a redirect hands the target a credential — does not
-    /// apply to a request that carries none, and the only value read back is
+    /// API token with scopes is silently ignored. The only value read back is
     /// charset-checked by `validate_cloud_id` before it reaches a URL.
     async fn fetch_cloud_id(origin: &str, http: &reqwest::Client) -> Result<String> {
         let url = format!("{origin}{TENANT_INFO_PATH}");
@@ -140,7 +135,8 @@ impl AuthStrategy for ScopedTokenStrategy {
     /// carries a Jira read scope. A token scoped to Confluence alone fails the
     /// probe, and that failure is reported rather than swallowed: the gateway
     /// answers insufficient scope with the same 401 it uses for a bad
-    /// credential, so the two are indistinguishable here.
+    /// credential. Only the wording of the body differs, and that is no contract
+    /// to decide on.
     async fn probe_identity(&self, client: &crate::ApiClient) -> Result<Option<Identity>> {
         Ok(Some(probe_myself(client).await?))
     }

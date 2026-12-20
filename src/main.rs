@@ -529,7 +529,7 @@ fn already_removed(error: anyhow::Error, removed: &[serde_json::Value]) -> anyho
 /// - `Unsupported` — no store could be installed, so this binary never wrote a
 ///   token to one. Nothing to miss; proceed.
 /// - `Skipped` — `ATLASSIAN_NO_KEYCHAIN` forbids the look, but a session from
-///   before the flag was set may well be in there (see `src/auth/CLAUDE.md`).
+///   before the flag was set may well be in there.
 /// - `Failed` — a store that exists and would not answer.
 ///
 /// The last two refuse, because the step after this one removes the binary and
