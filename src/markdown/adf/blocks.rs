@@ -1,5 +1,7 @@
 use super::MAX_DEPTH;
-use super::inline::{convert_inline_node, convert_inline_nodes};
+use super::inline::{
+    convert_card, convert_inline_node, convert_inline_nodes, convert_media, unsupported,
+};
 use crate::markdown::common::fenced_code_block;
 use serde_json::Value;
 
@@ -21,7 +23,9 @@ pub fn convert_block_node(node: &Value, depth: usize) -> Option<String> {
         "rule" => Some("---".into()),
         "panel" => convert_panel(node, depth),
         "table" => convert_table(node, depth),
-        "mediaSingle" | "mediaGroup" => convert_media(node),
+        "mediaSingle" | "mediaGroup" => non_empty(child_blocks(node, depth).join("\n")),
+        "media" => Some(convert_media(node)),
+        "caption" => convert_paragraph(node),
         "expand" | "nestedExpand" => convert_expand(node, depth),
         "taskList" => convert_task_list(node, depth),
         "taskItem" => convert_checked_item(node, depth, "state", "DONE"),
@@ -29,16 +33,16 @@ pub fn convert_block_node(node: &Value, depth: usize) -> Option<String> {
         "decisionItem" => convert_checked_item(node, depth, "state", "DECIDED"),
         "layoutSection" => non_empty(child_blocks(node, depth).join("\n\n---\n\n")),
         "layoutColumn" => non_empty(convert_children(node, depth)),
-        "embedCard" => convert_embed_card(node),
+        "blockCard" | "embedCard" => Some(convert_card(node)),
         "bodiedExtension" | "multiBodiedExtension" => convert_extension(node, depth),
         "extensionFrame" => Some(convert_children(node, depth)),
-        unknown => {
-            let content = convert_children(node, depth);
-            if content.is_empty() {
-                None
-            } else {
-                Some(format!("<!-- Unsupported: {} -->\n{}", unknown, content))
-            }
+        _ => {
+            let content = convert_mixed_content(node, depth);
+            Some(
+                format!("{}\n{content}", unsupported(node))
+                    .trim_end()
+                    .into(),
+            )
         }
     }
 }
@@ -260,22 +264,6 @@ fn convert_cell_content(cell: &Value, depth: usize) -> String {
         .replace('|', "\\|")
 }
 
-fn convert_media(node: &Value) -> Option<String> {
-    let content = node.get("content").and_then(|c| c.as_array())?;
-
-    for media in content {
-        if let Some(attrs) = media.get("attrs") {
-            let alt = attrs
-                .get("alt")
-                .and_then(|a| a.as_str())
-                .or_else(|| attrs.get("id").and_then(|i| i.as_str()))
-                .unwrap_or("media");
-            return Some(format!("[Media: {}]", alt));
-        }
-    }
-    Some("[Media]".into())
-}
-
 fn convert_expand(node: &Value, depth: usize) -> Option<String> {
     let title = node
         .get("attrs")
@@ -350,17 +338,6 @@ fn convert_mixed_content(node: &Value, depth: usize) -> String {
         blocks.push(paragraph);
     }
     blocks.join("\n\n")
-}
-
-fn convert_embed_card(node: &Value) -> Option<String> {
-    let attrs = node.get("attrs")?;
-    let url = attrs.get("url").and_then(|u| u.as_str()).unwrap_or("");
-
-    if url.is_empty() {
-        Some("[Embedded content]".into())
-    } else {
-        Some(format!("[{}]({})", url, url))
-    }
 }
 
 fn convert_extension(node: &Value, depth: usize) -> Option<String> {
@@ -517,13 +494,42 @@ mod tests {
         assert!(result.contains("Hidden content"));
     }
 
+    /// The reader is how an agent learns what an issue holds, so a node it has
+    /// no Markdown for still shows that something is there.
     #[test]
-    fn test_embed_card() {
-        let node = json!({
-            "type": "embedCard",
-            "attrs": {"url": "https://example.com"}
-        });
-        let result = convert_block_node(&node, 0).unwrap();
-        assert_eq!(result, "[https://example.com](https://example.com)");
+    fn no_node_disappears_from_the_reading_view() {
+        let text = |t: &str| json!({"type": "text", "text": t});
+        let file = |alt: &str| json!({"type": "media", "attrs": {"type": "file", "alt": alt}});
+        let cases = [
+            (
+                json!({"type": "blockCard", "attrs": {"url": "https://example.com"}}),
+                "[https://example.com](https://example.com)",
+            ),
+            (
+                json!({"type": "mediaGroup", "content": [file("a.png"), file("b.pdf")]}),
+                "[Media: a.png]\n[Media: b.pdf]",
+            ),
+            (
+                json!({"type": "mediaSingle", "content": [
+                    file("a.png"), {"type": "caption", "content": [text("The flow")]}
+                ]}),
+                "[Media: a.png]\nThe flow",
+            ),
+            (
+                json!({"type": "syncBlock", "attrs": {"resourceId": "r"}}),
+                "<!-- Unsupported: syncBlock -->",
+            ),
+            (
+                json!({"type": "newBlock", "content": [text("kept")]}),
+                "<!-- Unsupported: newBlock -->\nkept",
+            ),
+            (
+                json!({"type": "paragraph", "content": [text("a "), {"type": "inlineExtension"}]}),
+                "a <!-- Unsupported: inlineExtension -->",
+            ),
+        ];
+        for (node, expected) in cases {
+            assert_eq!(convert_block_node(&node, 0).as_deref(), Some(expected));
+        }
     }
 }

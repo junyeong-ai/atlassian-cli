@@ -2,7 +2,16 @@ use super::marks::apply_marks;
 use serde_json::Value;
 
 pub fn convert_inline_nodes(nodes: &[Value]) -> String {
-    nodes.iter().filter_map(convert_inline_node).collect()
+    nodes
+        .iter()
+        .map(|node| convert_inline_node(node).unwrap_or_else(|| unsupported(node)))
+        .collect()
+}
+
+/// Stands in for a node this reader has no Markdown for.
+pub fn unsupported(node: &Value) -> String {
+    let node_type = node["type"].as_str().unwrap_or("unknown");
+    format!("<!-- Unsupported: {node_type} -->")
 }
 
 /// The Markdown for an inline node, or `None` for a node that is not inline.
@@ -14,10 +23,10 @@ pub fn convert_inline_node(node: &Value) -> Option<String> {
         "hardBreak" => "\\\n".into(),
         "mention" => convert_mention(node),
         "emoji" => convert_emoji(node),
-        "inlineCard" => convert_inline_card(node),
+        "inlineCard" => convert_card(node),
         "date" => convert_date(node),
         "status" => convert_status(node),
-        "mediaInline" => convert_media_inline(node),
+        "mediaInline" => convert_media(node),
         "placeholder" => convert_placeholder(node),
         _ => return None,
     })
@@ -59,7 +68,7 @@ fn convert_emoji(node: &Value) -> String {
     text.or(shortname).unwrap_or("").to_string()
 }
 
-fn convert_inline_card(node: &Value) -> String {
+pub fn convert_card(node: &Value) -> String {
     let url = node
         .get("attrs")
         .and_then(|a| a.get("url"))
@@ -67,7 +76,7 @@ fn convert_inline_card(node: &Value) -> String {
         .unwrap_or("");
 
     if url.is_empty() {
-        String::new()
+        "[Embedded content]".into()
     } else {
         format!("[{}]({})", url, url)
     }
@@ -164,7 +173,7 @@ fn convert_status(node: &Value) -> String {
     format!("{} {}", indicator, text.to_uppercase())
 }
 
-fn convert_media_inline(node: &Value) -> String {
+pub fn convert_media(node: &Value) -> String {
     let attrs = node.get("attrs");
     let alt = attrs
         .and_then(|a| a.get("alt"))
