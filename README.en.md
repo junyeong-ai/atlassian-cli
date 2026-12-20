@@ -201,8 +201,16 @@ Sessions with a refresh token refresh five minutes before expiry. Beyond the def
 | `confluence attachment list` | `read:attachment:confluence` | [Attachment](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-attachment/) |
 | `confluence space` | `read:space:confluence` | [Space](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-space/) |
 | `confluence children` | `read:hierarchical-content:confluence` | [Children](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-children/) |
+| `confluence create` | `write:page:confluence`, `read:space:confluence` | [Page](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-page/) |
+| `confluence update` | `write:page:confluence`, `read:page:confluence` without `--base-version` | [Page](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-page/) |
+| `confluence delete` | `delete:page:confluence` | [Page](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-page/) |
+| `confluence comment add`, `confluence comment update` | `write:comment:confluence`, and `read:comment:confluence` to update | [Comment](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-comment/) |
+| `confluence comment delete` | `delete:comment:confluence` | [Comment](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-comment/) |
+| `confluence property set`, `confluence property delete` | `read:page:confluence`, `write:page:confluence` | [Content properties](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-content-properties/) |
+| `confluence label add`, `confluence label remove` | `write:confluence-content` | [Content labels](https://developer.atlassian.com/cloud/confluence/rest/v1/api-group-content-labels/) |
+| `confluence attachment upload` | `write:confluence-file` | [Content attachments](https://developer.atlassian.com/cloud/confluence/rest/v1/api-group-content---attachments/) |
 
-Confluence writes need the scopes of every endpoint they call, including a read before the write: property changes need `read:page:confluence` and `write:page:confluence`, adding or updating a comment needs `write:comment:confluence` (an update also `read:comment:confluence`), and comment deletion needs `delete:comment:confluence`. Label writes and uploads go through the v1 API and need `write:confluence-content` and `write:confluence-file`. After enabling a scope on the app and adding it to the profile, run `auth login` again; an existing token does not gain it.
+After enabling a scope on the app and adding it to the profile, run `auth login` again; an existing token does not gain it.
 
 > **Headless and AI agents:** on a desktop OS the keychain can block on a GUI prompt. Set `ATLASSIAN_NO_KEYCHAIN=1` for the environment to use the 0600 file store instead, and keep it set; while it is set, `auth logout` clears only the file store. If you have signed in with the keychain, run `auth logout` once before setting it; a session left in the keychain is used again whenever the flag is unset.
 
