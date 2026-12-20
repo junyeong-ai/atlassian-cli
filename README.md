@@ -8,7 +8,24 @@
 
 > **🌐 한국어** | **[English](README.en.md)**
 
-Jira와 Confluence Cloud를 다루는 단일 Rust 바이너리입니다. 사람뿐 아니라 AI 에이전트가 직접 다루도록 설계했습니다. Jira와 Confluence 명령은 JSON을 출력하고, 서식 있는 본문은 Markdown으로 읽고 쓰며, 긴 본문은 표준 입력에서 받고, 실패는 안정된 종료 코드와 함께 JSON 객체 하나로 보고합니다. `jira-confluence` Claude Code 스킬을 함께 배포하며, OAuth 2.0 (3LO), 서비스 계정, scoped API 토큰, classic API 토큰의 네 가지 인증 방식을 지원합니다.
+**Jira와 Confluence Cloud를 터미널과 AI 에이전트에서 다루는 단일 Rust 바이너리입니다.**
+
+- **JSON 출력** — 결과는 stdout에 JSON으로, 실패는 stderr에 JSON 객체 하나와 안정된 종료 코드로 나옵니다.
+- **Markdown 입출력** — 서식 있는 본문을 Markdown으로 읽고 씁니다.
+- **에이전트 친화적** — 긴 본문을 표준 입력으로 받고, `jira-confluence` Claude Code 스킬을 함께 배포합니다.
+- **네 가지 인증** — OAuth 2.0 (3LO), 서비스 계정, scoped API 토큰, classic API 토큰을 지원합니다.
+
+```mermaid
+flowchart LR
+    person["사람 · 스크립트"] --> cli(["atlassian-cli"])
+    agent["AI 에이전트"] -- "jira-confluence 스킬" --> cli
+    cli <--> jira["Jira Cloud"]
+    cli <--> confluence["Confluence Cloud"]
+    cli -- "stdout" --> result["결과 JSON"]
+    cli -- "stderr" --> error["오류 JSON"]
+```
+
+[빠른 시작](#빠른-시작) · [사용법](#사용법) · [설치](#설치) · [인증](#인증) · [설정](#설정) · [오류와 종료 코드](#오류와-종료-코드) · [문제 해결](#문제-해결) · [CLI 참조](docs/cli.md)
 
 ---
 
@@ -23,7 +40,7 @@ export PATH="${INSTALL_DIR:-$HOME/.local/bin}:$PATH"
 atlassian-cli config init --global
 atlassian-cli config edit --global
 
-# 3. 로그인합니다 (oauth만 해당, 브라우저가 없으면 --no-browser)
+# 3. 로그인합니다 (oauth만 해당)
 atlassian-cli auth login
 
 # 4. 자격 증명을 확인하고 첫 검색을 실행합니다
@@ -35,6 +52,17 @@ atlassian-cli jira search "assignee = currentUser()" --limit 5
 
 ## 사용법
 
+| 명령 | 다루는 대상 |
+|---|---|
+| `jira` | 이슈, 댓글, 상태 전이, 링크, 작업 시간, 와처, 보드, 스프린트, 에픽, 사용자 |
+| `confluence` | 페이지, 댓글, 레이블, 속성, 스페이스, 첨부 파일 |
+| `config` | 설정 파일 생성, 조회, 검증 |
+| `auth` | OAuth 로그인, 로그아웃, 세션 상태와 갱신 |
+| `self` | 설치 상태, 업데이트, 스킬 배포, 제거 |
+| `completions` | 셸 자동 완성 스크립트 |
+
+모든 인자와 기본값은 [CLI 참조](docs/cli.md)나 `atlassian-cli <명령> --help`에서 확인합니다.
+
 ### Jira
 
 ```bash
@@ -44,10 +72,10 @@ atlassian-cli jira search "assignee = currentUser() AND statusCategory != Done" 
 atlassian-cli jira search "project = PROJ" --all --stream > issues.jsonl
 atlassian-cli jira comment list PROJ-123 --format markdown
 
-# 쓰기 — Markdown은 ADF로 변환되고, `-`는 본문을 표준 입력에서 읽습니다
+# 쓰기 (`-`는 본문을 표준 입력에서 읽습니다)
 atlassian-cli jira create PROJ "Safari에서 로그인 실패" Bug --format markdown --description - < report.md
 atlassian-cli jira comment add PROJ-123 "**staging**에서 재현" --format markdown
-atlassian-cli jira user search "Kim"                  # 담당자 필드·JQL·CQL에 쓰는 accountId
+atlassian-cli jira user search "Kim"                   # 담당자 필드·JQL·CQL에 쓰는 accountId
 atlassian-cli jira update PROJ-123 '{"assignee": {"accountId": "5b10a2844c20165700ede21g"}}'
 atlassian-cli jira transition list PROJ-123
 atlassian-cli jira transition apply PROJ-123 31
@@ -71,7 +99,7 @@ atlassian-cli confluence get 123456 --format markdown
 atlassian-cli confluence children 123456               # 페이지·폴더·화이트보드·데이터베이스·임베드
 atlassian-cli confluence comment list 123456 --format markdown
 
-# 쓰기 — Markdown은 storage format으로 변환됩니다
+# 쓰기
 atlassian-cli confluence create TEAM "설계 노트" - --format markdown --parent 123456 < notes.md
 atlassian-cli confluence update 123456 "설계 노트" - --format markdown --base-version 7 < notes.md
 atlassian-cli confluence comment add 123456 "**좋습니다**" --format markdown
@@ -81,24 +109,43 @@ atlassian-cli confluence property set 123456 review '{"status":"done"}'
 atlassian-cli confluence delete 123456 --yes           # 페이지를 휴지통으로 이동
 ```
 
-`--base-version`에는 읽어 온 `version.number`를 넣습니다. 그 버전 이후 다른 사람이 저장했다면 수정은 그 변경을 덮어쓰지 않고 409로 거부됩니다.
+`--base-version`에는 읽어 온 `version.number`를 넣습니다. 그 뒤에 다른 사람이 저장했다면 덮어쓰지 않고 409로 거부합니다.
 
-### 스크립트와 에이전트를 위한 출력
+### 입력과 출력
 
-- 모든 명령의 결과는 stdout에 JSON으로 출력되며, `config show`(TOML)와 `completions`(셸 스크립트)만 예외입니다. 목록은 `items`로 감쌉니다. `--pretty`, `--profile`, `--config` 같은 루트 옵션은 하위 명령 앞에 둡니다.
-- `--format`은 서식 있는 본문의 표현을 정합니다. 기본값은 Jira `adf`, Confluence `storage`이며, `markdown`은 읽을 때 JSON 출력 안의 본문 필드를 변환하고 쓸 때 본문을 변환해 보냅니다. `html`은 기본값의 별칭으로 남아 있습니다.
-- 본문 인자에 `-`를 주면 표준 입력에서 읽으며, 빈 입력은 거부합니다. 구분자를 따옴표로 감싼 heredoc(`<<'EOF'`)은 이스케이프가 필요 없고 인자 크기 제한도 받지 않습니다.
-- 검색 결과 페이지에는 `nextPageToken`이 있으며 마지막 페이지에서는 `null`입니다. 이 값을 `--page-token`으로 넘기면 다음 페이지를 이어 받습니다. `--all`은 모든 페이지를 가져오고, `--all --stream`은 페이지가 도착하는 대로 JSONL을 쓰며 진행 상황을 stderr에 보고합니다. Confluence 검색은 일치한 문서를 발췌와 URL과 함께 반환하며, 본문은 `--format markdown`이나 `--expand body.storage`를 줄 때 포함됩니다.
-- Jira는 없는 프로젝트·상태·필드나 그 필드가 지원하지 않는 연산자를 거부하지 않고 무시하므로, 결과가 비거나 잘못 걸러집니다. 그래서 `jira search`는 첫 페이지를 받는 동안 Jira에 JQL 검사를 맡기고, 무시된 조건과 검색이 보낸 경고를 `warnings`에 담습니다. `--stream`에서는 stderr로 알립니다.
-- `jira create`와 `confluence create`는 새 이슈나 페이지의 식별자와 함께, 브라우저에서 여는 주소인 `url`을 반환합니다.
-- Markdown 쓰기는 GitHub 표와 취소선을 포함한 CommonMark를 따릅니다. ADF는 목록 항목이나 인용 안에 제목·인용·표·구분선을 담을 수 없으므로, 그런 Markdown은 위치를 밝혀 거부합니다. 원시 HTML은 글자 그대로 남으며, Confluence 매크로는 `--format storage`로 씁니다.
-- Markdown으로 읽은 본문은 보기용입니다. 매크로·멘션·레이아웃은 자리 표시 텍스트로 바뀌고, 그 Markdown을 다시 쓰면 해당 요소가 텍스트로 대체됩니다. 이런 요소가 있는 본문은 저장 표현으로 편집합니다.
+| 항목 | 규칙 |
+|---|---|
+| 결과 | stdout에 JSON. `config show`(TOML)와 `completions`(셸 스크립트)만 예외 |
+| 목록 | `{"items": [...]}` |
+| 새 이슈·페이지 | 식별자와 브라우저 주소 `url` |
+| 긴 본문 | 본문 인자에 `-`를 주면 표준 입력에서 읽음. `<<'EOF'` heredoc은 이스케이프가 필요 없고 크기 제한도 없음. 빈 입력은 거부 |
+| 루트 옵션 | `--pretty`, `--profile`, `--config`는 하위 명령 앞에 둠 |
 
-모든 명령·인자·기본값은 생성된 [CLI 참조](docs/cli.md)에 있고, 설치된 버전의 설명은 `atlassian-cli <명령> --help`로 확인합니다.
+**검색 결과를 받는 방법**
 
-```bash
-atlassian-cli completions zsh > "${fpath[1]}/_atlassian-cli"   # bash, fish, elvish, powershell도 지원
-```
+| 범위 | 옵션 | 결과 |
+|---|---|---|
+| 한 페이지 | `--limit <개수>` | 다음 페이지를 가리키는 `nextPageToken`. 마지막 페이지는 `null` |
+| 이어서 한 페이지 | `--page-token <토큰>` | 위와 같음 |
+| 전체 | `--all` | 모든 페이지를 모은 JSON |
+| 전체를 도착하는 대로 | `--all --stream` | stdout에 JSONL, stderr에 진행 상황 |
+
+- **`jira search`의 `warnings`** — Jira는 없는 프로젝트·상태·필드와 지원하지 않는 연산자를 거부하지 않고 무시합니다. `warnings`가 있으면 결과가 비었거나 잘못 걸러졌을 수 있으므로 쿼리를 먼저 고칩니다. `--stream`에서는 stderr로 알립니다.
+- **`confluence search`의 본문** — 기본 결과는 발췌와 URL입니다. 본문은 `--format markdown`이나 `--expand body.storage`를 줄 때 포함됩니다.
+
+### 본문 형식
+
+| `--format` | Jira | Confluence |
+|---|---|---|
+| 생략 | `adf` | `storage` |
+| `markdown` | Markdown ↔ ADF 변환 | Markdown ↔ storage format 변환 |
+
+- 쓰기는 CommonMark에 GitHub 표와 취소선을 더한 문법을 따르며, 원시 HTML은 글자 그대로 남습니다.
+- Jira는 목록 항목이나 인용 안의 제목·인용·표·구분선을 저장할 수 없어, 그런 Markdown을 위치와 함께 거부합니다.
+- Confluence 매크로는 `--format storage`로 씁니다.
+
+> [!CAUTION]
+> Markdown으로 읽은 본문은 보기용입니다. 매크로·멘션·레이아웃은 자리 표시 텍스트로 바뀌며, 그대로 다시 쓰면 원래 요소가 그 텍스트로 대체됩니다. 이런 본문은 `adf`나 `storage`로 편집합니다.
 
 ---
 
@@ -111,11 +158,31 @@ curl -fsSL https://raw.githubusercontent.com/junyeong-ai/atlassian-cli/main/scri
 # 특정 릴리스나 다른 디렉터리
 curl -fsSL https://raw.githubusercontent.com/junyeong-ai/atlassian-cli/main/scripts/install.sh | ATLASSIAN_CLI_VERSION=v0.18.0 bash
 curl -fsSL https://raw.githubusercontent.com/junyeong-ai/atlassian-cli/main/scripts/install.sh | INSTALL_DIR="$HOME/bin" bash
+
+# 셸 자동 완성 (bash, fish, elvish, powershell도 지원)
+atlassian-cli completions zsh > "${fpath[1]}/_atlassian-cli"
 ```
 
-**수동 설치.** [Releases](https://github.com/junyeong-ai/atlassian-cli/releases)에서 플랫폼에 맞는 압축 파일과 `.sha256`을 받아 `sha256sum -c`(Linux)나 `shasum -a 256 -c`(macOS)로 검증하고, `tar -xzf`로 푼 `atlassian-cli`를 `PATH`에 있는 디렉터리로 옮깁니다. Windows에서는 릴리스의 `.zip`에서 `atlassian-cli.exe`를 꺼냅니다. 스킬은 `atlassian-cli self skill install`로 배포합니다.
+| 플랫폼 | 아키텍처 | `install.sh` | `self update` |
+|---|---|:---:|:---:|
+| Linux (정적 링크, glibc·musl 무관) | x86_64, aarch64 | ✅ | ✅ |
+| macOS | Intel, Apple Silicon | ✅ | ✅ |
+| Windows | x86_64 | 수동 설치 | ✅ |
 
-**소스 빌드.** Rust 1.100.1 이상이 필요하며, 이 버전은 `rust-toolchain.toml`이 고정하는 최신 안정 버전입니다.
+<details>
+<summary><b>수동 설치</b></summary>
+
+1. [Releases](https://github.com/junyeong-ai/atlassian-cli/releases)에서 플랫폼에 맞는 압축 파일과 `.sha256`을 받습니다.
+2. `sha256sum -c`(Linux)나 `shasum -a 256 -c`(macOS)로 검증합니다.
+3. `tar -xzf`로 푼 `atlassian-cli`를 `PATH`에 있는 디렉터리로 옮깁니다. Windows에서는 `.zip`에서 `atlassian-cli.exe`를 꺼냅니다.
+4. `atlassian-cli self skill install`로 스킬을 배포합니다.
+
+</details>
+
+<details>
+<summary><b>소스 빌드</b></summary>
+
+Rust 1.100.1 이상이 필요합니다. `rust-toolchain.toml`이 이 버전을 고정합니다.
 
 ```bash
 git clone https://github.com/junyeong-ai/atlassian-cli
@@ -125,135 +192,134 @@ cargo install --path . --locked --root "$HOME/.local" --target "$(rustc --print 
 
 다른 방식으로 설치한 바이너리를 교체하려면 `--force`를 더합니다.
 
-릴리스는 Linux(x86_64, aarch64; 정적 링크라 glibc 버전이나 musl 배포판과 무관), macOS(Intel, Apple Silicon), Windows(x86_64)용으로 나옵니다. `install.sh`는 Linux와 macOS에서 동작합니다. 모든 플랫폼이 `.tar.gz`를 발행하므로 `self update`는 어디서나 동작합니다.
+</details>
 
 ### 설치 관리
 
 ```bash
 atlassian-cli self status                          # 버전·경로·스킬 상태·토큰을 가진 프로파일 (네트워크 없음)
 atlassian-cli self update                          # 최신 릴리스로 교체
-atlassian-cli self update --version 0.13.9         # 특정 릴리스. 이전 버전으로 돌아가려면 버전을 명시
+atlassian-cli self update --version 0.13.9         # 특정 릴리스. 이전 버전으로 돌아갈 때도 사용
 atlassian-cli self update --verify-attestations    # GitHub 빌드 출처 증명까지 검증 (gh CLI 필요)
-atlassian-cli self update --force                  # 이미 그 버전을 보고하는 바이너리도 교체
+atlassian-cli self update --force                  # 같은 버전이어도 교체
 atlassian-cli self skill install                   # 이 바이너리에 든 스킬을 다시 배포
 atlassian-cli self skill remove --yes
 atlassian-cli self uninstall --yes [--keep-skill] [--keep-credentials] [--purge-config]
 ```
 
-- `self update`는 교체하기 전에 내려받은 바이너리를 실행해 보고하는 버전을 확인합니다. 이 기계에서 실행되지 않는 바이너리라면 설치는 그대로 남습니다.
-- 스킬은 바이너리에 컴파일되어 있습니다. `self status`는 배포된 사본을 바이트 단위로 비교해, 직접 수정했거나 다운그레이드로 달라진 사본을 `stale`로 보고합니다.
-- `self uninstall`은 `--keep-credentials`가 없으면 OS 키체인의 OAuth 토큰도 지웁니다. 키체인이 있는데 읽을 수 없으면 거부합니다. 토큰이 남았는데 그 위치를 아는 도구가 사라지는 것이 가장 나쁘기 때문입니다. 키체인이 응답하지 않으면 첫 실행은 `credentials.json`을 지우고 무엇을 지웠는지 밝히며 거부하고, `--keep-credentials`를 준 두 번째 실행이 마무리합니다.
-- `auth logout`도 같은 이유로, 응답하지 않는 키체인에 대해서는 0이 아닌 코드로 끝납니다. `ATLASSIAN_NO_KEYCHAIN`이 설정되어 있으면 0으로 끝나며 키체인을 건드리지 않았다고 알립니다.
-- `--purge-config`는 이 도구가 쓴 설정 파일을 지우고, 그 결과 디렉터리가 비었을 때만 디렉터리도 지웁니다. 프로젝트의 `.atlassian.toml`은 건드리지 않습니다.
+- **업데이트** — 내려받은 바이너리를 실행해 버전을 확인한 뒤 교체합니다. 실행되지 않으면 기존 설치를 그대로 둡니다.
+- **스킬** — 바이너리에 들어 있습니다. 배포된 사본이 바이너리의 것과 다르면 `self status`가 `stale`로 표시합니다.
+- **제거** — 바이너리와 스킬, 저장된 OAuth 토큰을 지웁니다. `--purge-config`는 전역 설정 파일도 지우며, 프로젝트의 `.atlassian.toml`은 건드리지 않습니다.
+- **제거 거부** — 키체인이 응답하지 않거나 `ATLASSIAN_NO_KEYCHAIN`이 설정되어 있으면, 토큰이 키체인에 남을 수 있어 `credentials.json`만 지우고 멈춥니다. 원인을 해결하고 다시 실행하거나, `--keep-credentials`로 키체인의 토큰을 남기고 마칩니다.
 
 ---
 
 ## 인증
 
-방식은 명시적으로 고르며, 추측하지 않습니다.
+```mermaid
+flowchart LR
+    who{"누구의 권한으로<br/>실행합니까?"}
+    who -- "서비스 계정" --> service["service_account<br/>자동화 · CI"]
+    who -- "내 계정" --> browser{"브라우저로<br/>로그인할 수 있습니까?"}
+    browser -- "예" --> oauth["oauth<br/>권장"]
+    browser -- "아니요, API 토큰 사용" --> scope{"토큰에 scope가<br/>있습니까?"}
+    scope -- "있음" --> scoped["scoped_token"]
+    scope -- "없음" --> basic["basic"]
+```
 
-| 방식 | 행위자 | 요청 호스트 | 설명 |
+| `method` | 행위자 | 요청 호스트 | 필요한 값 |
 |---|---|---|---|
-| `oauth` ⭐ | 로그인한 사용자 | `api.atlassian.com` | 브라우저 로그인. 토큰은 OS 키체인에 보관하고 자동 갱신 |
-| `service_account` | 서비스 계정 | `api.atlassian.com` | 자동화와 CI를 위한 OAuth 2.0 client credentials |
-| `scoped_token` | 토큰 소유자 | `api.atlassian.com` | scope가 **있는** API 토큰. 그 scope로 권한이 제한됨 |
-| `basic` | 토큰 소유자 | `{domain}` | scope가 **없는** classic API 토큰 |
+| `oauth` ⭐ | 로그인한 사용자 | `api.atlassian.com` | `client_id`, `client_secret`, 브라우저 로그인 |
+| `service_account` | 서비스 계정 | `api.atlassian.com` | `client_id`, `client_secret` |
+| `scoped_token` | 토큰 소유자 (토큰의 scope로 제한) | `api.atlassian.com` | `email`, `token`, `domain` 또는 `cloud_id` |
+| `basic` | 토큰 소유자 | `{domain}` | `email`, `token`, `domain` |
 
-두 토큰 방식은 서로의 토큰을 받지 않습니다. 사이트 호스트는 scope가 있는 토큰에 401을 돌려주고, 게이트웨이는 classic 토큰을 거부합니다. 401에는 만료, 방식 불일치, scope 부족처럼 확인할 원인을 알려 주는 `hint`가 붙습니다. 두 종류 모두 <https://id.atlassian.com/manage-profile/security/api-tokens>에서 만듭니다. Atlassian은 scoped 토큰을 권장하며, 모든 API 토큰은 1년 안에 만료됩니다([토큰 관리](https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/)).
+- 방식은 추측하지 않으므로 `method`를 반드시 지정합니다.
+- `scoped_token`과 `basic`은 서로의 토큰을 받지 않습니다. 이 두 방식의 401에는 확인할 원인을 알려 주는 `hint`가 붙습니다.
+- API 토큰은 [Atlassian 계정](https://id.atlassian.com/manage-profile/security/api-tokens)에서 만들며 [최대 1년 뒤 만료됩니다](https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/). Atlassian은 scope가 있는 토큰을 권장합니다.
 
 ### OAuth 2.0 (3LO) — 권장
 
-```toml
-# ~/.config/atlassian-cli/config.toml
-[default.auth]
-method = "oauth"
-client_id = "..."          # developer.atlassian.com에서 발급
-client_secret = "..."      # ATLASSIAN_CLIENT_SECRET 환경 변수 권장
-redirect_port = 8976       # 앱의 callback URL과 일치해야 함
-# scopes 기본값: ["read:jira-user", "read:jira-work", "write:jira-work", "offline_access"]
-# cloud_id = "..."         # 계정이 여러 사이트에 접근할 때 하나로 고정
-```
+1. [개발자 콘솔](https://developer.atlassian.com/console/myapps/)에서 OAuth 2.0 (3LO) 앱을 만듭니다.
+2. callback URL로 `http://127.0.0.1:8976/callback`을 등록하고, 프로파일이 요청할 scope를 부여합니다.
+3. client ID와 secret을 프로파일에 넣습니다.
 
-<https://developer.atlassian.com/console/myapps/>에서 OAuth 2.0 (3LO) 앱을 만들고, callback URL로 `http://127.0.0.1:8976/callback`을 등록하고, 프로파일이 요청할 scope를 부여한 뒤 client ID와 secret을 복사합니다. 앱이 부여하지 않은 scope는 동의 단계에서 거부됩니다.
+   ```toml
+   # ~/.config/atlassian-cli/config.toml
+   [default.auth]
+   method = "oauth"
+   client_id = "..."
+   client_secret = "..."      # ATLASSIAN_CLIENT_SECRET 환경 변수 권장
+   redirect_port = 8976       # 앱의 callback URL과 일치해야 함
+   # scopes 기본값: ["read:jira-user", "read:jira-work", "write:jira-work", "offline_access"]
+   # cloud_id = "..."         # 계정이 여러 사이트에 접근할 때 하나로 고정
+   ```
+
+4. 로그인합니다.
+
+   ```bash
+   atlassian-cli auth login       # 브라우저 로그인을 최대 5분 기다림. --no-browser면 URL을 출력
+   atlassian-cli auth status      # 설정된 방식, 저장된 세션의 만료·scope·저장소
+   atlassian-cli auth refresh     # 강제 갱신 (평소에는 만료 5분 전에 자동 갱신)
+   atlassian-cli auth logout      # 저장된 세션 삭제
+   ```
+
+- **원격 기기** — 로그인하는 브라우저가 CLI를 실행하는 기기의 `127.0.0.1:8976`에 접속할 수 있어야 합니다. `ssh -L 8976:127.0.0.1:8976 <host>`로 포트를 전달한 뒤 `auth login --no-browser`를 실행합니다.
+- **scope 추가** — 기본 scope에는 Confluence와 보드·스프린트 권한이 없습니다. 앱에 scope를 허용하고 프로파일의 `scopes`에 추가한 뒤 `auth login`을 다시 실행합니다. 기존 토큰에는 새 scope가 붙지 않습니다.
+
+<details>
+<summary><b>명령별로 추가할 scope</b></summary>
+
+| Jira 명령 | 추가 scope |
+|---|---|
+| `board list`, `sprint list --project` | `read:board-scope:jira-software`, `read:project:jira` |
+| `sprint list` | `read:sprint:jira-software` |
+| `sprint move` | `write:sprint:jira-software` |
+| `sprint backlog` | `write:board-scope:jira-software` |
+
+| Confluence 명령 | 추가 scope |
+|---|---|
+| `search` | `search:confluence` (본문 확장이 거부되면 `read:confluence-content.all` 추가) |
+| `get`, `label list`, `property list` | `read:page:confluence` |
+| `create` | `write:page:confluence`, `read:space:confluence` |
+| `update` | `write:page:confluence`, `--base-version`이 없으면 `read:page:confluence`도 |
+| `delete` | `delete:page:confluence` |
+| `children` | `read:hierarchical-content:confluence` |
+| `space` | `read:space:confluence` |
+| `comment list`, `comment get`, `comment replies` | `read:comment:confluence` |
+| `comment add` | `write:comment:confluence` |
+| `comment update` | `write:comment:confluence`, `read:comment:confluence` |
+| `comment delete` | `delete:comment:confluence` |
+| `label add`, `label remove` | `write:confluence-content` |
+| `property set`, `property delete` | `read:page:confluence`, `write:page:confluence` |
+| `attachment list` | `read:attachment:confluence` |
+| `attachment upload` | `write:confluence-file` |
+
+API별 scope는 Atlassian의 [Jira Software](https://developer.atlassian.com/cloud/jira/software/rest/), [Confluence v2](https://developer.atlassian.com/cloud/confluence/rest/v2/intro/), [Confluence v1](https://developer.atlassian.com/cloud/confluence/rest/v1/intro/) 문서에 있습니다. v1을 쓰는 명령은 `search`, `label add`, `label remove`, `attachment upload`입니다.
+
+</details>
+
+> [!IMPORTANT]
+> **헤드리스와 AI 에이전트** — 데스크톱 OS의 키체인은 GUI 프롬프트에서 멈출 수 있습니다. `ATLASSIAN_NO_KEYCHAIN=1`을 계속 설정해 두면 세션을 0600 파일에 저장합니다. 키체인으로 로그인한 적이 있다면 이 값을 설정하기 전에 `auth logout`을 실행합니다. 키체인에 남은 세션은 이 값을 해제할 때마다 다시 쓰입니다.
+
+### 서비스 계정과 API 토큰
 
 ```bash
-atlassian-cli auth login       # 브라우저를 엽니다. --no-browser면 URL을 출력
-atlassian-cli auth status      # 만료·scope·저장소
-atlassian-cli auth refresh     # 강제 갱신
-atlassian-cli auth logout      # 저장된 세션 삭제
-```
-
-`auth status`는 설정된 인증 방식(`method`)과 저장된 세션(`session`)을 나란히 보고합니다. 다른 방식 옆에 남아 있는 세션은 이전 OAuth 로그인이 남긴 것이며, `auth logout`으로 지웁니다.
-
-`auth login`은 브라우저 로그인을 최대 5분 기다립니다. `--no-browser`는 URL을 출력할 뿐이며, 로그인을 마친 브라우저는 CLI가 실행되는 기기의 `127.0.0.1:8976`(프로파일의 `redirect_port`)에 접속할 수 있어야 합니다. SSH로 접속한 원격 기기에서는 `ssh -L 8976:127.0.0.1:8976 <host>`로 포트를 전달한 뒤 로그인합니다.
-
-refresh token이 있는 세션은 만료 5분 전에 갱신됩니다. 프로파일에는 기본 Jira 권한 외에 사용할 명령에 필요한 scope만 추가합니다.
-
-| 명령 | 추가 scope | API |
-|---|---|---|
-| `board list`, `sprint list --project` | `read:board-scope:jira-software`, `read:project:jira` | [Board](https://developer.atlassian.com/cloud/jira/software/rest/api-group-board/) |
-| `sprint list` | `read:sprint:jira-software` | [Board sprints](https://developer.atlassian.com/cloud/jira/software/rest/api-group-board/#api-rest-agile-1-0-board-boardid-sprint-get) |
-| `sprint move` | `write:sprint:jira-software` | [Sprint](https://developer.atlassian.com/cloud/jira/software/rest/api-group-sprint/) |
-| `sprint backlog` | `write:board-scope:jira-software` | [Backlog](https://developer.atlassian.com/cloud/jira/software/rest/api-group-backlog/) |
-| `confluence search` | `search:confluence` (본문 확장이 거부되면 `read:confluence-content.all` 추가) | [Search](https://developer.atlassian.com/cloud/confluence/rest/v1/api-group-search/) |
-| `confluence get`, `confluence label list`, `confluence property list` | `read:page:confluence` | [Page](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-page/), [Label](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-label/), [Content properties](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-content-properties/) |
-| `confluence comment` 읽기 | `read:comment:confluence` | [Comment](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-comment/) |
-| `confluence attachment list` | `read:attachment:confluence` | [Attachment](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-attachment/) |
-| `confluence space` | `read:space:confluence` | [Space](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-space/) |
-| `confluence children` | `read:hierarchical-content:confluence` | [Children](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-children/) |
-| `confluence create` | `write:page:confluence`, `read:space:confluence` | [Page](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-page/) |
-| `confluence update` | `write:page:confluence`, `--base-version`이 없으면 `read:page:confluence` | [Page](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-page/) |
-| `confluence delete` | `delete:page:confluence` | [Page](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-page/) |
-| `confluence comment add`, `confluence comment update` | `write:comment:confluence`, 수정은 `read:comment:confluence`도 | [Comment](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-comment/) |
-| `confluence comment delete` | `delete:comment:confluence` | [Comment](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-comment/) |
-| `confluence property set`, `confluence property delete` | `read:page:confluence`, `write:page:confluence` | [Content properties](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-content-properties/) |
-| `confluence label add`, `confluence label remove` | `write:confluence-content` | [Content labels](https://developer.atlassian.com/cloud/confluence/rest/v1/api-group-content-labels/) |
-| `confluence attachment upload` | `write:confluence-file` | [Content attachments](https://developer.atlassian.com/cloud/confluence/rest/v1/api-group-content---attachments/) |
-
-앱에 scope를 허용하고 프로파일에 추가한 뒤에는 `auth login`을 다시 실행합니다. 기존 토큰에는 새 scope가 붙지 않습니다.
-
-> **헤드리스와 AI 에이전트:** 데스크톱 OS에서는 키체인이 GUI 프롬프트에서 멈출 수 있습니다. 실행 환경에 `ATLASSIAN_NO_KEYCHAIN=1`을 설정하면 0600 파일 저장소를 쓰며, 이 값은 계속 유지해야 합니다. 설정되어 있는 동안 `auth logout`은 파일 저장소만 지웁니다. 키체인으로 로그인한 적이 있다면 이 값을 설정하기 전에 `auth logout`을 한 번 실행합니다. 키체인에 남은 세션은 이 값을 해제할 때마다 다시 쓰입니다.
-
-### 서비스 계정
-
-```bash
+# 서비스 계정
 export ATLASSIAN_AUTH_METHOD=service_account
 export ATLASSIAN_CLIENT_ID="..."
 export ATLASSIAN_CLIENT_SECRET="..."
-# ATLASSIAN_CLOUD_ID는 자격 증명이 여러 사이트에 접근하거나 사이트를 찾지 못할 때 필요
-```
 
-```toml
-[default.auth]
-method = "service_account"
-client_id = "..."
-client_secret = "..."
-```
-
-### Scoped API 토큰
-
-```bash
-export ATLASSIAN_AUTH_METHOD=scoped_token
-export ATLASSIAN_DOMAIN="company.atlassian.net"   # cloud ID를 여기서 해석
+# API 토큰
+export ATLASSIAN_AUTH_METHOD=scoped_token          # scope가 없는 classic 토큰이면 basic
+export ATLASSIAN_DOMAIN="company.atlassian.net"
 export ATLASSIAN_EMAIL="user@example.com"
 export ATLASSIAN_API_TOKEN="..."
 ```
 
-cloud ID는 자격 증명이 필요 없는 `https://{domain}/_edge/tenant_info`에서 읽으며, 이 방식이 사이트 호스트에 보내는 유일한 요청입니다. `ATLASSIAN_CLOUD_ID`나 `[auth].cloud_id`를 지정하면 이 조회를 건너뛰고 domain도 필요 없습니다. `config validate`는 Jira로 신원을 확인하므로, Confluence scope만 있는 토큰은 정상이어도 이 검사에 실패합니다. 그런 토큰은 `confluence space list`로 확인합니다.
-
-### Classic API 토큰 (`basic`)
-
-```toml
-[default]
-domain = "company.atlassian.net"
-
-[default.auth]
-method = "basic"
-email = "user@example.com"
-token = "..."
-```
-
-같은 값을 `ATLASSIAN_AUTH_METHOD=basic`, `ATLASSIAN_DOMAIN`, `ATLASSIAN_EMAIL`, `ATLASSIAN_API_TOKEN`으로 줄 수도 있습니다.
+- **cloud ID** — 자동으로 찾습니다. 찾지 못하거나 자격 증명이 여러 사이트에 접근하면 `ATLASSIAN_CLOUD_ID`를 지정합니다. `scoped_token`은 이 값을 지정하면 `domain`이 필요 없습니다.
+- **Confluence 전용 토큰** — `config validate`는 Jira로 신원을 확인하므로, Confluence scope만 있는 토큰은 정상이어도 실패합니다. `confluence space list`로 확인합니다.
+- **설정 파일** — 같은 값을 `domain`과 `[auth]`의 `method`, `email`, `token`, `client_id`, `client_secret`, `cloud_id`로 줄 수 있습니다.
 
 ---
 
@@ -261,7 +327,7 @@ token = "..."
 
 ### 파일과 프로파일
 
-설정은 우선순위가 높은 순서로 `--config <파일>` 경로, 프로젝트 파일(작업 디렉터리에서 위로 올라가며 찾는 `.atlassian.toml` 또는 `.atlassian/config.toml`), 전역 파일 `~/.config/atlassian-cli/config.toml`에서 읽습니다. `config init --global`은 네 가지 방식을 주석으로 담은 시작 파일을 씁니다.
+계정·사이트·권한이 다르면 프로파일을 나누고 `atlassian-cli --profile work ...`로 고릅니다.
 
 ```toml
 [default.auth]
@@ -277,85 +343,126 @@ email = "user@example.com"
 token = "..."
 ```
 
-프로파일은 `atlassian-cli --profile work ...`로 고릅니다. 계정·사이트·권한이 다르면 프로파일을 나눕니다.
+```bash
+atlassian-cli config init --global       # 시작 파일 작성. 기존 파일은 덮어쓰지 않음
+atlassian-cli config edit --global       # EDITOR로 열기
+atlassian-cli config path                # 사용 중인 파일의 경로
+atlassian-cli config list                # 읽은 파일(우선순위 순), 프로파일, 인증 환경 변수
+atlassian-cli config show                # 최종 적용된 프로파일 (비밀 값은 가림)
+atlassian-cli config validate            # 자격 증명을 Atlassian에 확인
+```
+
+- `init`, `edit`, `path`는 `--global`이면 전역 파일을, `--config <파일>`이면 그 파일을 대상으로 합니다. 둘 다 없으면 `init`은 `./.atlassian.toml`을 만들고, `edit`와 `path`는 프로젝트 파일, 전역 파일 순으로 찾습니다.
+- `EDITOR`에는 `code --wait`처럼 인자를 붙일 수 있습니다. 공백이나 역슬래시가 있는 경로는 값 안에서 따옴표로 감쌉니다: `'C:\Program Files\Microsoft VS Code\Code.exe' --wait`.
 
 ### 우선순위
 
-설정은 CLI 플래그 > 환경 변수 > `--config` 파일 > 프로젝트 파일 > 전역 파일 순서로 정해집니다. 생략한 항목은 다음 파일에서 상속하고, `[]`를 명시하면 상속된 목록을 비웁니다. 빈 환경 변수는 설정하지 않은 것으로 봅니다.
+| 순위 | 출처 | 위치 |
+|:---:|---|---|
+| 1 | CLI 플래그 | `--domain`, `--email` 등 |
+| 2 | 환경 변수 | 빈 값은 설정하지 않은 것으로 봄 |
+| 3 | 지정한 파일 | `--config <파일>` |
+| 4 | 프로젝트 파일 | 작업 디렉터리에서 위로 올라가며 찾는 `.atlassian.toml` 또는 `.atlassian/config.toml` |
+| 5 | 전역 파일 | `~/.config/atlassian-cli/config.toml` |
 
-선택한 프로파일에 `[auth]` 섹션을 정의한 파일 가운데 우선순위가 가장 높은 파일이 섹션 전체를 정합니다. 섹션을 생략하면 하위 파일의 인증을 유지하지만, 섹션 안에서 생략한 자격 증명은 상속하지 않습니다. 각 자격 증명은 CLI 플래그 > 환경 변수 > 그 섹션 순서로 정해집니다. `ATLASSIAN_AUTH_METHOD`로 다른 방식을 고르면 파일의 자격 증명은 쓰지 않으므로, 새 방식에 필요한 값은 플래그나 환경 변수로 줍니다.
+- **일반 설정은 항목별로 상속합니다.** 생략한 항목은 다음 파일에서 가져오고, `[]`를 명시하면 상속된 목록을 비웁니다.
+- **`[auth]`는 섹션 단위로 상속합니다.** 이 섹션이 있는 파일 중 순위가 가장 높은 파일의 섹션만 사용하며, 빠진 자격 증명을 다른 파일에서 채우지 않습니다.
+- **`ATLASSIAN_AUTH_METHOD`로 방식을 바꾸면** 파일의 자격 증명은 쓰지 않습니다. 새 방식에 필요한 값은 플래그나 환경 변수로 줍니다.
 
-### 설정 관리
-
-- `config path`와 `config edit`는 `--config`가 있으면 그 파일을, `--global`이 있으면 전역 파일을 대상으로 합니다.
-- `atlassian-cli --config <파일> config init`은 그 경로에 시작 파일을 쓰며 기존 파일을 덮어쓰지 않습니다.
-- `config list`는 읽은 파일(명시한 파일 포함)을 우선순위 순서로, 그 파일들이 정의한 프로파일, 설정된 인증 환경 변수와 함께 반환합니다.
-- `config show`는 해석된 프로파일을 비밀 값을 가린 TOML로 출력합니다.
-- `EDITOR`는 모든 플랫폼에서 POSIX 인용 규칙을 따르는 실행 파일과 인자입니다(예: `code --wait`). 공백이나 역슬래시가 있는 경로는 값 안에서 따옴표로 감쌉니다: `'C:\Program Files\Microsoft VS Code\Code.exe' --wait`.
-
-### 범위 필터와 응답 크기
+### 검색 범위와 응답 크기
 
 ```toml
 [default.jira]
-projects_filter = ["PROJ1", "PROJ2"]       # project를 지정하지 않은 JQL에 주입
-search_default_fields = ["key", "summary", "status"]
+projects_filter = ["PROJ1", "PROJ2"]
 search_custom_fields = ["customfield_10015"]
 
 [default.confluence]
-spaces_filter = ["TEAM"]                    # space를 지정하지 않은 CQL에 주입
+spaces_filter = ["TEAM"]
 
 [default.performance]
 request_timeout_ms = 30000
-rate_limit_delay_ms = 200
-
-[default.optimization]
-response_exclude_fields = ["self", "avatarUrls", "iconUrl"]
 ```
 
-`projects_filter`가 있으면 `status = Open`은 `project IN ("PROJ1","PROJ2") AND (status = Open)`으로 실행되고, 이미 project를 지정한 쿼리는 그대로 실행됩니다. `--fields`가 없으면 `jira search`는 기본 필드 17개를 요청합니다. `search_default_fields`는 이를 대체하고, `search_custom_fields`는 확장합니다. 환경 변수 `JIRA_PROJECTS_FILTER`, `CONFLUENCE_SPACES_FILTER`, `JIRA_SEARCH_DEFAULT_FIELDS`, `JIRA_SEARCH_CUSTOM_FIELDS`, `RESPONSE_EXCLUDE_FIELDS`, `REQUEST_TIMEOUT_MS`가 이 설정을 덮어씁니다.
+| 설정과 환경 변수 | 기본값 | 효과 |
+|---|---|---|
+| `jira.projects_filter`<br>`JIRA_PROJECTS_FILTER` | 없음 | project를 지정하지 않은 JQL에 주입 |
+| `confluence.spaces_filter`<br>`CONFLUENCE_SPACES_FILTER` | 없음 | space를 지정하지 않은 CQL에 주입 |
+| `jira.search_default_fields`<br>`JIRA_SEARCH_DEFAULT_FIELDS` | 기본 필드 17개 | `--fields`가 없을 때 요청할 필드를 대체 |
+| `jira.search_custom_fields`<br>`JIRA_SEARCH_CUSTOM_FIELDS` | 없음 | 기본 필드 17개에 추가. `search_default_fields`가 있으면 무시 |
+| `optimization.response_exclude_fields`<br>`RESPONSE_EXCLUDE_FIELDS` | `self`, `avatarUrls` 등 내장 목록 | 응답에서 뺄 필드. 지정하면 내장 목록을 대체 |
+| `performance.request_timeout_ms`<br>`REQUEST_TIMEOUT_MS` | `30000` | 요청 제한 시간(ms), 100~600000 |
+| `performance.rate_limit_delay_ms` | `200` | 여러 페이지를 받을 때 요청 사이의 간격(ms). 환경 변수 없음 |
+
+목록을 환경 변수로 줄 때는 쉼표로 구분합니다. 위 예시에서 `status = Open`은 `project IN ("PROJ1","PROJ2") AND (status = Open)`으로 실행되고, project를 이미 지정한 쿼리는 그대로 실행됩니다.
 
 ---
 
 ## 오류와 종료 코드
 
-실행 중 실패하면 stderr에 JSON 객체 하나를 출력하고, stdout에는 결과만 나옵니다. 알 수 없는 옵션 같은 사용법 오류는 텍스트를 출력하고 `2`로 끝납니다. 명령은 출력한 뒤에도 실패할 수 있으므로(`--stream`은 페이지가 도착하는 대로 씁니다), 출력이 있는지가 아니라 종료 코드를 확인합니다.
+실행 중 실패하면 stderr에 JSON 객체 하나를 한 줄로 출력합니다. 아래는 줄을 나눈 예입니다.
 
 ```json
-{"error":{"message":"Failed to get issue (404 Not Found)","status":404,"operation":"get issue","details":{"errorMessages":["Issue does not exist or you do not have permission to see it."],"errors":{}}}}
+{
+  "error": {
+    "message": "Failed to get issue (404 Not Found)",
+    "status": 404,
+    "operation": "get issue",
+    "details": {
+      "errorMessages": ["Issue does not exist or you do not have permission to see it."],
+      "errors": {}
+    }
+  }
+}
 ```
 
-API 실패에는 `status`와 `operation`이 있고, Atlassian이 JSON으로 답한 오류 본문이 `details`로 붙습니다(Jira에서는 `details.errors`가 거부된 필드와 이유를 담습니다). 알려진 해결책이 있으면 `hint`가 붙습니다. 429에는 Atlassian이 보낸 경우 `retryAfterSeconds`와 `rateLimitReason`도 붙습니다. 읽기와 멱등 요청은 서버가 요청한 시간과 2초에서 시작해 두 배씩 늘어나는 대기 중 긴 쪽만큼 기다린 뒤 429를 최대 3번 재시도하며, 60초를 넘는 대기는 기다리지 않고 호출자에게 돌려줍니다. 그 밖의 쓰기는 이미 적용되었을 수 있으므로 바로 반환합니다. 다시 보내기 전에 적용되었는지 확인합니다. 첨부 업로드는 본문을 다시 보낼 수 없어 재시도하지 않으며, 다시 실행하면 같은 파일의 새 버전이 됩니다. 정책은 Atlassian의 [Jira](https://developer.atlassian.com/cloud/jira/platform/rate-limiting/)와 [Confluence](https://developer.atlassian.com/cloud/confluence/rate-limiting/) 속도 제한 문서에 있습니다.
-
 | 종료 코드 | 의미 |
-|---|---|
+|:---:|---|
 | `0` | 성공 |
 | `1` | 일반 실패 |
-| `2` | 사용법 오류 |
-| `3` | 인증 또는 권한 (401, 403), 또는 설정되거나 저장된 자격 증명이 없음 |
+| `2` | 사용법 오류 (JSON이 아닌 텍스트로 출력) |
+| `3` | 인증 또는 권한 (401, 403), 또는 쓸 수 있는 자격 증명이 없음 |
 | `4` | 대상 없음 (404) |
 | `5` | rate limit (429) |
 | `6` | 서버 오류 (5xx) |
+
+| 오류 필드 | 포함되는 경우 | 내용 |
+|---|---|---|
+| `message` | 항상 | 실패 설명 |
+| `status`, `operation` | API 실패 | HTTP 상태와 실패한 작업 |
+| `details` | Atlassian이 JSON으로 답한 경우 | 오류 본문. Jira의 `details.errors`는 거부된 필드와 이유 |
+| `hint` | 알려진 해결책이 있는 경우 | 다음에 할 일 |
+| `retryAfterSeconds`, `rateLimitReason` | 429에 Atlassian이 보낸 경우 | 기다릴 시간과 도달한 제한 |
+
+성공 여부는 출력이 아니라 종료 코드로 판단합니다. `--stream`은 페이지가 도착하는 대로 쓰므로 출력한 뒤에도 실패할 수 있습니다.
+
+### 429 재시도
+
+- **자동 재시도** — 읽기와 멱등 요청만 최대 3번 합니다. 서버가 요청한 시간과 2초부터 두 배씩 늘어나는 시간 중 긴 쪽만큼 기다리며, 그 시간이 60초를 넘으면 바로 종료 코드 `5`로 끝냅니다.
+- **재시도하지 않은 쓰기** — 이미 적용되었을 수 있으므로, 다시 보내기 전에 확인합니다.
+- **첨부 업로드** — 본문을 다시 보낼 수 없어 재시도하지 않습니다. 다시 실행하면 같은 파일의 새 버전이 됩니다.
+- **제한 정책** — Atlassian의 [Jira](https://developer.atlassian.com/cloud/jira/platform/rate-limiting/)와 [Confluence](https://developer.atlassian.com/cloud/confluence/rate-limiting/) 문서를 참고합니다.
 
 ---
 
 ## 문제 해결
 
-- **`basic`이나 `scoped_token`에서 401** — 토큰이 만료되었거나 토큰 종류가 방식과 맞지 않습니다. scope가 있는 토큰은 `scoped_token`, classic 토큰은 `basic`을 씁니다. 자격 증명을 바꾸기 전에 `hint`를 읽습니다.
-- **401 "scope does not match"** — 이 엔드포인트에 필요한 scope가 OAuth 토큰에 없습니다. 다른 명령은 계속 동작합니다. scope를 허용하고 프로파일에 추가한 뒤 `auth login`을 다시 실행합니다.
-- **API 토큰에서 403** — 관리자가 API 토큰을 막았을 수 있습니다. 서비스 계정을 씁니다.
-- **`Failed to resolve cloud_id`** — `_edge/tenant_info`를 읽지 못했습니다. `cloud_id`를 지정합니다.
-- **서비스 계정의 `invalid_client`** — client ID나 secret이 틀렸습니다. `config validate`로 확인합니다.
-- **`Multiple Atlassian sites found`** — 자격 증명이 여러 사이트에 접근합니다. `cloud_id`를 지정합니다.
-- **`No accessible Atlassian sites found`** — 서비스 계정의 사이트 탐색 결과가 비었습니다. `https://<site>.atlassian.net/_edge/tenant_info`가 알려 주는 `cloud_id`를 지정합니다.
-- **`Invalid Atlassian domain`** — domain은 `.atlassian.net`으로 끝나야 합니다.
-- **`Profile 'X' not found`** — 읽은 파일 중 그 프로파일을 정의한 곳이 없습니다. `config list`로 확인합니다.
-- **검색 필드가 예상과 다름** — `--fields`가 `search_default_fields`보다, `search_default_fields`가 기본 17개와 `search_custom_fields`보다 우선합니다.
+| 증상 | 원인 | 해결 |
+|---|---|---|
+| `basic`이나 `scoped_token`에서 401 | 토큰 만료, 토큰 종류와 방식의 불일치, scope 부족 | `hint`를 확인. scope가 있는 토큰은 `scoped_token`, 없는 토큰은 `basic` |
+| 401 `scope does not match` | OAuth 토큰에 이 명령의 scope가 없음 | [scope를 추가](#oauth-20-3lo--권장)하고 `auth login`을 다시 실행 |
+| API 토큰에서 403 | 관리자가 API 토큰을 막았을 수 있음 | 서비스 계정 사용 |
+| `Failed to resolve cloud_id` | `_edge/tenant_info`를 읽지 못함 | `cloud_id` 지정 |
+| 서비스 계정의 `invalid_client` | client ID나 secret이 틀림 | 값을 고치고 `config validate`로 확인 |
+| `Multiple Atlassian sites found` | 자격 증명이 여러 사이트에 접근 | `cloud_id` 지정 |
+| `No accessible Atlassian sites found` | 서비스 계정의 사이트 탐색 결과가 비어 있음 | `https://<site>.atlassian.net/_edge/tenant_info`가 알려 주는 `cloud_id` 지정 |
+| `Invalid Atlassian domain` | domain이 `.atlassian.net`으로 끝나지 않음 | `company.atlassian.net` 형식으로 지정 |
+| `Profile 'X' not found` | 읽은 파일에 그 프로파일이 없음 | `config list`로 확인 |
 
 ---
 
 ## 개발
 
-개발 명령과 호환성 계약은 [AGENTS.md](AGENTS.md)에 있습니다. 문제는 <https://github.com/junyeong-ai/atlassian-cli/issues>에 알려 주십시오.
+개발 명령과 호환성 계약은 [AGENTS.md](AGENTS.md)에 있습니다. 문제는 [GitHub Issues](https://github.com/junyeong-ai/atlassian-cli/issues)에 알려 주십시오.
 
 ---
 

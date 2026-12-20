@@ -8,7 +8,24 @@
 
 > **🌐 [한국어](README.md)** | **English**
 
-A single Rust binary for Jira and Confluence Cloud, built to be driven by AI agents as well as people. Jira and Confluence commands print JSON, rich text is read and written as Markdown, long bodies come from standard input, and a failure is one JSON object with a stable exit code. It ships the `jira-confluence` Claude Code skill and supports four authentication methods: OAuth 2.0 (3LO), service accounts, scoped API tokens and classic API tokens.
+**A single Rust binary that drives Jira and Confluence Cloud from the terminal and from AI agents.**
+
+- **JSON output** — results go to stdout as JSON; a failure is one JSON object on stderr with a stable exit code.
+- **Markdown both ways** — rich text is read and written as Markdown.
+- **Agent-friendly** — long bodies come from standard input, and the `jira-confluence` Claude Code skill ships with it.
+- **Four authentication methods** — OAuth 2.0 (3LO), service accounts, scoped API tokens and classic API tokens.
+
+```mermaid
+flowchart LR
+    person["People · scripts"] --> cli(["atlassian-cli"])
+    agent["AI agents"] -- "jira-confluence skill" --> cli
+    cli <--> jira["Jira Cloud"]
+    cli <--> confluence["Confluence Cloud"]
+    cli -- "stdout" --> result["Result JSON"]
+    cli -- "stderr" --> error["Error JSON"]
+```
+
+[Quick start](#quick-start) · [Usage](#usage) · [Installation](#installation) · [Authentication](#authentication) · [Configuration](#configuration) · [Errors and exit codes](#errors-and-exit-codes) · [Troubleshooting](#troubleshooting) · [CLI reference](docs/cli.md)
 
 ---
 
@@ -23,7 +40,7 @@ export PATH="${INSTALL_DIR:-$HOME/.local/bin}:$PATH"
 atlassian-cli config init --global
 atlassian-cli config edit --global
 
-# 3. Sign in (oauth only; add --no-browser on a machine without one)
+# 3. Sign in (oauth only)
 atlassian-cli auth login
 
 # 4. Check the credentials and run a first search
@@ -35,6 +52,17 @@ atlassian-cli jira search "assignee = currentUser()" --limit 5
 
 ## Usage
 
+| Command | Works on |
+|---|---|
+| `jira` | issues, comments, transitions, links, worklogs, watchers, boards, sprints, epics, users |
+| `confluence` | pages, comments, labels, properties, spaces, attachments |
+| `config` | creating, inspecting and validating configuration |
+| `auth` | OAuth sign-in, sign-out, session status and refresh |
+| `self` | installation status, updates, skill deployment, removal |
+| `completions` | shell completion scripts |
+
+Every argument and default is in the [CLI reference](docs/cli.md) and in `atlassian-cli <command> --help`.
+
 ### Jira
 
 ```bash
@@ -44,10 +72,10 @@ atlassian-cli jira search "assignee = currentUser() AND statusCategory != Done" 
 atlassian-cli jira search "project = PROJ" --all --stream > issues.jsonl
 atlassian-cli jira comment list PROJ-123 --format markdown
 
-# Write — Markdown becomes ADF, and `-` reads the body from standard input
+# Write (`-` reads the body from standard input)
 atlassian-cli jira create PROJ "Login fails on Safari" Bug --format markdown --description - < report.md
 atlassian-cli jira comment add PROJ-123 "Reproduced on **staging**" --format markdown
-atlassian-cli jira user search "Kim"                  # accountId for assignee fields, JQL and CQL
+atlassian-cli jira user search "Kim"                   # accountId for assignee fields, JQL and CQL
 atlassian-cli jira update PROJ-123 '{"assignee": {"accountId": "5b10a2844c20165700ede21g"}}'
 atlassian-cli jira transition list PROJ-123
 atlassian-cli jira transition apply PROJ-123 31
@@ -71,7 +99,7 @@ atlassian-cli confluence get 123456 --format markdown
 atlassian-cli confluence children 123456               # pages, folders, whiteboards, databases, embeds
 atlassian-cli confluence comment list 123456 --format markdown
 
-# Write — Markdown becomes storage format
+# Write
 atlassian-cli confluence create TEAM "Design notes" - --format markdown --parent 123456 < notes.md
 atlassian-cli confluence update 123456 "Design notes" - --format markdown --base-version 7 < notes.md
 atlassian-cli confluence comment add 123456 "Looks **good**" --format markdown
@@ -81,24 +109,43 @@ atlassian-cli confluence property set 123456 review '{"status":"done"}'
 atlassian-cli confluence delete 123456 --yes           # moves the page to the trash
 ```
 
-`--base-version` is the `version.number` you read. When someone saved after that version, the update is refused with 409 instead of overwriting their change.
+`--base-version` is the `version.number` you read. If someone saved after it, the update is refused with 409 instead of overwriting their change.
 
-### Output for scripts and agents
+### Input and output
 
-- Every command's result goes to stdout as JSON, except `config show` (TOML) and `completions` (a shell script), and lists use an `items` envelope. Root options such as `--pretty`, `--profile` and `--config` precede the subcommand.
-- `--format` names the rich-text representation: `adf` for Jira or `storage` for Confluence by default, or `markdown`, which converts read content inside the JSON envelope and write bodies before they are sent. `html` remains an alias of the default.
-- Body arguments take `-` to read standard input, and refuse it empty. A heredoc with a quoted delimiter (`<<'EOF'`) needs no escaping and has no argument-size limit.
-- A search page carries `nextPageToken`, `null` on the last page, which `--page-token` continues from. `--all` follows every page; `--all --stream` writes JSONL as pages arrive and reports progress on stderr. A Confluence search returns matches with their excerpt and URL; bodies come with `--format markdown` or `--expand body.storage`.
-- Jira ignores a project, status or field that does not exist, and an operator its field does not support, instead of refusing the query, so the result comes back empty or filtered wrongly. `jira search` therefore has Jira check the JQL while the first page arrives, and lists what it ignored, with any warning the search itself returned, in `warnings`; with `--stream` they go to stderr.
-- `jira create` and `confluence create` return the new issue's or page's identifiers and the `url` it opens at in a browser.
-- Markdown writes follow CommonMark with GitHub tables and strikethrough. ADF cannot hold a heading, quote, table or rule inside a list item or quote, so such Markdown is refused with its location. Raw HTML stays literal text; write Confluence macros with `--format storage`.
-- A Markdown read is a view: macros, mentions and layouts become placeholders, and writing that Markdown back replaces them with text. Edit bodies that hold them in the stored representation.
+| Item | Rule |
+|---|---|
+| Results | JSON on stdout, except `config show` (TOML) and `completions` (a shell script) |
+| Lists | `{"items": [...]}` |
+| New issue or page | its identifiers and the `url` it opens at in a browser |
+| Long bodies | `-` as the body argument reads standard input. A `<<'EOF'` heredoc needs no escaping and has no size limit. Empty input is refused |
+| Root options | `--pretty`, `--profile` and `--config` go before the subcommand |
 
-The generated [CLI reference](docs/cli.md) lists every command, argument and default; `atlassian-cli <command> --help` describes the installed version.
+**Fetching search results**
 
-```bash
-atlassian-cli completions zsh > "${fpath[1]}/_atlassian-cli"   # also bash, fish, elvish, powershell
-```
+| Range | Option | Result |
+|---|---|---|
+| One page | `--limit <n>` | `nextPageToken` points to the next page; `null` on the last |
+| The next page | `--page-token <token>` | as above |
+| Everything | `--all` | every page in one JSON |
+| Everything, as it arrives | `--all --stream` | JSONL on stdout, progress on stderr |
+
+- **`warnings` from `jira search`** — Jira ignores a project, status or field that does not exist, and an unsupported operator, instead of refusing the query. With `warnings` present the result may be empty or wrongly filtered, so fix the query first. With `--stream` they go to stderr.
+- **Bodies from `confluence search`** — a result carries an excerpt and URL by default. Bodies come with `--format markdown` or `--expand body.storage`.
+
+### Body formats
+
+| `--format` | Jira | Confluence |
+|---|---|---|
+| omitted | `adf` | `storage` |
+| `markdown` | converts Markdown ↔ ADF | converts Markdown ↔ storage format |
+
+- Writes follow CommonMark with GitHub tables and strikethrough. Raw HTML stays literal text.
+- Jira cannot store a heading, quote, table or rule inside a list item or quote, so such Markdown is refused with its location.
+- Write Confluence macros with `--format storage`.
+
+> [!CAUTION]
+> A Markdown read is a view. Macros, mentions and layouts become placeholder text, and writing it back replaces the originals with that text. Edit such bodies as `adf` or `storage`.
 
 ---
 
@@ -111,11 +158,31 @@ curl -fsSL https://raw.githubusercontent.com/junyeong-ai/atlassian-cli/main/scri
 # A specific release, or another directory
 curl -fsSL https://raw.githubusercontent.com/junyeong-ai/atlassian-cli/main/scripts/install.sh | ATLASSIAN_CLI_VERSION=v0.18.0 bash
 curl -fsSL https://raw.githubusercontent.com/junyeong-ai/atlassian-cli/main/scripts/install.sh | INSTALL_DIR="$HOME/bin" bash
+
+# Shell completion (also bash, fish, elvish, powershell)
+atlassian-cli completions zsh > "${fpath[1]}/_atlassian-cli"
 ```
 
-**Manual install.** Download your platform's archive and its `.sha256` from [Releases](https://github.com/junyeong-ai/atlassian-cli/releases), verify it with `sha256sum -c` (Linux) or `shasum -a 256 -c` (macOS), extract it with `tar -xzf`, and move `atlassian-cli` into a directory on your `PATH`. On Windows, extract `atlassian-cli.exe` from the release `.zip`. Run `atlassian-cli self skill install` to deploy the skill.
+| Platform | Architecture | `install.sh` | `self update` |
+|---|---|:---:|:---:|
+| Linux (static; any glibc or musl distribution) | x86_64, aarch64 | ✅ | ✅ |
+| macOS | Intel, Apple Silicon | ✅ | ✅ |
+| Windows | x86_64 | manual install | ✅ |
 
-**From source.** Building needs Rust 1.100.1 or later, the latest stable release, which `rust-toolchain.toml` pins.
+<details>
+<summary><b>Manual install</b></summary>
+
+1. Download your platform's archive and its `.sha256` from [Releases](https://github.com/junyeong-ai/atlassian-cli/releases).
+2. Verify it with `sha256sum -c` (Linux) or `shasum -a 256 -c` (macOS).
+3. Extract it with `tar -xzf` and move `atlassian-cli` into a directory on your `PATH`. On Windows, take `atlassian-cli.exe` from the `.zip`.
+4. Deploy the skill with `atlassian-cli self skill install`.
+
+</details>
+
+<details>
+<summary><b>Build from source</b></summary>
+
+Building needs Rust 1.100.1 or later, which `rust-toolchain.toml` pins.
 
 ```bash
 git clone https://github.com/junyeong-ai/atlassian-cli
@@ -125,135 +192,134 @@ cargo install --path . --locked --root "$HOME/.local" --target "$(rustc --print 
 
 Add `--force` to replace a binary installed another way.
 
-Releases cover Linux (x86_64, aarch64; static, so any glibc or musl distribution), macOS (Intel, Apple Silicon) and Windows (x86_64). `install.sh` runs on Linux and macOS. Every platform publishes a `.tar.gz`, so `self update` works everywhere.
+</details>
 
 ### Managing the installation
 
 ```bash
 atlassian-cli self status                          # version, paths, skill state, profiles holding tokens (no network)
 atlassian-cli self update                          # replace with the latest release
-atlassian-cli self update --version 0.13.9         # a specific release; going back needs the version given
+atlassian-cli self update --version 0.13.9         # a specific release, an older one included
 atlassian-cli self update --verify-attestations    # also check GitHub build provenance (needs the gh CLI)
-atlassian-cli self update --force                  # replace even a binary that already reports that version
+atlassian-cli self update --force                  # replace even when the version is the same
 atlassian-cli self skill install                   # redeploy the skill this binary carries
 atlassian-cli self skill remove --yes
 atlassian-cli self uninstall --yes [--keep-skill] [--keep-credentials] [--purge-config]
 ```
 
-- `self update` runs the downloaded binary and checks the version it reports before replacing anything, so a binary that cannot run on this machine leaves the installation untouched.
-- The skill is compiled into the binary. `self status` compares the deployed copy byte for byte and reports `stale` when it differs, as it does after an edit or a downgrade.
-- `self uninstall` also clears OAuth tokens from the OS keychain unless `--keep-credentials` is given. It refuses when a keychain exists but cannot be read, because tokens left behind with no tool that knows about them are the worst outcome. When the keychain does not answer, the first run clears `credentials.json` and refuses, naming what it removed, and a second run with `--keep-credentials` finishes.
-- `auth logout` exits non-zero against a keychain that does not answer, for the same reason. Under `ATLASSIAN_NO_KEYCHAIN` it exits zero and says the keychain was not touched.
-- `--purge-config` removes the config file this tool wrote, and its directory only when that leaves it empty. Project-local `.atlassian.toml` files are never touched.
+- **Update** — the downloaded binary is run to check its version before it replaces anything. If it cannot run, the installation stays as it was.
+- **Skill** — it is part of the binary. `self status` reports `stale` when the deployed copy differs from it.
+- **Removal** — deletes the binary, the skill and stored OAuth tokens. `--purge-config` also deletes the global config file; a project's `.atlassian.toml` is never touched.
+- **Refused removal** — when the keychain does not answer, or `ATLASSIAN_NO_KEYCHAIN` is set, tokens could stay behind in the keychain, so it deletes only `credentials.json` and stops. Fix the cause and run it again, or pass `--keep-credentials` to finish and leave the keychain's tokens.
 
 ---
 
 ## Authentication
 
-Choose a method explicitly; it is never inferred.
+```mermaid
+flowchart LR
+    who{"Whose permissions<br/>should it run with?"}
+    who -- "A service account" --> service["service_account<br/>automation · CI"]
+    who -- "My account" --> browser{"Can you sign in<br/>with a browser?"}
+    browser -- "Yes" --> oauth["oauth<br/>recommended"]
+    browser -- "No, with an API token" --> scope{"Does the token<br/>have scopes?"}
+    scope -- "Yes" --> scoped["scoped_token"]
+    scope -- "No" --> basic["basic"]
+```
 
-| Method | Acts as | Request host | Notes |
+| `method` | Acts as | Request host | Needs |
 |---|---|---|---|
-| `oauth` ⭐ | the signed-in user | `api.atlassian.com` | browser sign-in; tokens kept in the OS keychain and refreshed |
-| `service_account` | a service account | `api.atlassian.com` | OAuth 2.0 client credentials for automation and CI |
-| `scoped_token` | the token's owner | `api.atlassian.com` | API token **with** scopes; limited to those scopes |
-| `basic` | the token's owner | `{domain}` | classic API token **without** scopes |
+| `oauth` ⭐ | the signed-in user | `api.atlassian.com` | `client_id`, `client_secret`, a browser sign-in |
+| `service_account` | a service account | `api.atlassian.com` | `client_id`, `client_secret` |
+| `scoped_token` | the token's owner, limited to its scopes | `api.atlassian.com` | `email`, `token`, `domain` or `cloud_id` |
+| `basic` | the token's owner | `{domain}` | `email`, `token`, `domain` |
 
-The two token methods do not accept each other's tokens: the site host answers 401 to a token carrying scopes, and the gateway rejects a classic one. A 401 carries a `hint` naming the causes to check, such as expiry, the wrong method or a missing scope. Create either kind of token at <https://id.atlassian.com/manage-profile/security/api-tokens>; Atlassian recommends scoped tokens; every API token expires within a year ([token management](https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/)).
+- The method is never inferred, so always set `method`.
+- `scoped_token` and `basic` do not accept each other's tokens. A 401 under either carries a `hint` naming the causes to check.
+- Create API tokens in your [Atlassian account](https://id.atlassian.com/manage-profile/security/api-tokens); they [expire within a year](https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/). Atlassian recommends tokens with scopes.
 
 ### OAuth 2.0 (3LO) — recommended
 
-```toml
-# ~/.config/atlassian-cli/config.toml
-[default.auth]
-method = "oauth"
-client_id = "..."          # from developer.atlassian.com
-client_secret = "..."      # prefer the ATLASSIAN_CLIENT_SECRET environment variable
-redirect_port = 8976       # must match the app's callback URL
-# scopes defaults to ["read:jira-user", "read:jira-work", "write:jira-work", "offline_access"]
-# cloud_id = "..."         # pin one site when the account reaches several
-```
+1. Create an OAuth 2.0 (3LO) app in the [developer console](https://developer.atlassian.com/console/myapps/).
+2. Add `http://127.0.0.1:8976/callback` as its callback URL, and grant the scopes the profile requests.
+3. Put the client ID and secret in the profile.
 
-Set up the app at <https://developer.atlassian.com/console/myapps/>: create an OAuth 2.0 (3LO) app, add `http://127.0.0.1:8976/callback` as its callback URL, grant the scopes the profile requests, and copy the client ID and secret. A scope the app does not grant is refused at consent.
+   ```toml
+   # ~/.config/atlassian-cli/config.toml
+   [default.auth]
+   method = "oauth"
+   client_id = "..."
+   client_secret = "..."      # prefer the ATLASSIAN_CLIENT_SECRET environment variable
+   redirect_port = 8976       # must match the app's callback URL
+   # scopes defaults to ["read:jira-user", "read:jira-work", "write:jira-work", "offline_access"]
+   # cloud_id = "..."         # pin one site when the account reaches several
+   ```
+
+4. Sign in.
+
+   ```bash
+   atlassian-cli auth login       # waits up to five minutes for the browser; --no-browser prints the URL
+   atlassian-cli auth status      # the configured method, and the stored session's expiry, scopes and storage
+   atlassian-cli auth refresh     # force a refresh (normally automatic, five minutes before expiry)
+   atlassian-cli auth logout      # clear the stored session
+   ```
+
+- **Remote machines** — the browser that signs in must reach `127.0.0.1:8976` on the machine running the CLI. Forward the port with `ssh -L 8976:127.0.0.1:8976 <host>`, then run `auth login --no-browser`.
+- **Adding scopes** — the default scopes cover neither Confluence nor boards and sprints. Enable a scope on the app, add it to the profile's `scopes` and run `auth login` again; an existing token does not gain it.
+
+<details>
+<summary><b>Additional scopes by command</b></summary>
+
+| Jira command | Additional scopes |
+|---|---|
+| `board list`, `sprint list --project` | `read:board-scope:jira-software`, `read:project:jira` |
+| `sprint list` | `read:sprint:jira-software` |
+| `sprint move` | `write:sprint:jira-software` |
+| `sprint backlog` | `write:board-scope:jira-software` |
+
+| Confluence command | Additional scopes |
+|---|---|
+| `search` | `search:confluence` (add `read:confluence-content.all` if expanding bodies is refused) |
+| `get`, `label list`, `property list` | `read:page:confluence` |
+| `create` | `write:page:confluence`, `read:space:confluence` |
+| `update` | `write:page:confluence`, and `read:page:confluence` without `--base-version` |
+| `delete` | `delete:page:confluence` |
+| `children` | `read:hierarchical-content:confluence` |
+| `space` | `read:space:confluence` |
+| `comment list`, `comment get`, `comment replies` | `read:comment:confluence` |
+| `comment add` | `write:comment:confluence` |
+| `comment update` | `write:comment:confluence`, `read:comment:confluence` |
+| `comment delete` | `delete:comment:confluence` |
+| `label add`, `label remove` | `write:confluence-content` |
+| `property set`, `property delete` | `read:page:confluence`, `write:page:confluence` |
+| `attachment list` | `read:attachment:confluence` |
+| `attachment upload` | `write:confluence-file` |
+
+Atlassian lists each API's scopes in its [Jira Software](https://developer.atlassian.com/cloud/jira/software/rest/), [Confluence v2](https://developer.atlassian.com/cloud/confluence/rest/v2/intro/) and [Confluence v1](https://developer.atlassian.com/cloud/confluence/rest/v1/intro/) references. `search`, `label add`, `label remove` and `attachment upload` use v1.
+
+</details>
+
+> [!IMPORTANT]
+> **Headless and AI agents** — on a desktop OS the keychain can block on a GUI prompt. Keep `ATLASSIAN_NO_KEYCHAIN=1` set to store the session in a 0600 file instead. If you have signed in with the keychain, run `auth logout` before setting it: a session left in the keychain is used again whenever the variable is unset.
+
+### Service accounts and API tokens
 
 ```bash
-atlassian-cli auth login       # opens the browser; --no-browser prints the URL instead
-atlassian-cli auth status      # expiry, scopes, storage backend
-atlassian-cli auth refresh     # force a refresh
-atlassian-cli auth logout      # clear the stored session
-```
-
-`auth status` reports the configured `method` and the stored `session` side by side. A session beside another method is left from an earlier OAuth login, and `auth logout` clears it.
-
-`auth login` waits up to five minutes for the browser sign-in. `--no-browser` only prints the URL: the browser that signs in must still reach `127.0.0.1:8976` (the profile's `redirect_port`) on the machine running the CLI. On a remote host reached over SSH, forward the port with `ssh -L 8976:127.0.0.1:8976 <host>` before signing in.
-
-Sessions with a refresh token refresh five minutes before expiry. Beyond the default Jira grants, add to the profile only the scopes your commands use:
-
-| Command | Additional scopes | API |
-|---|---|---|
-| `board list`, `sprint list --project` | `read:board-scope:jira-software`, `read:project:jira` | [Board](https://developer.atlassian.com/cloud/jira/software/rest/api-group-board/) |
-| `sprint list` | `read:sprint:jira-software` | [Board sprints](https://developer.atlassian.com/cloud/jira/software/rest/api-group-board/#api-rest-agile-1-0-board-boardid-sprint-get) |
-| `sprint move` | `write:sprint:jira-software` | [Sprint](https://developer.atlassian.com/cloud/jira/software/rest/api-group-sprint/) |
-| `sprint backlog` | `write:board-scope:jira-software` | [Backlog](https://developer.atlassian.com/cloud/jira/software/rest/api-group-backlog/) |
-| `confluence search` | `search:confluence` (add `read:confluence-content.all` if expanding bodies is refused) | [Search](https://developer.atlassian.com/cloud/confluence/rest/v1/api-group-search/) |
-| `confluence get`, `confluence label list`, `confluence property list` | `read:page:confluence` | [Page](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-page/), [Label](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-label/), [Content properties](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-content-properties/) |
-| `confluence comment` reads | `read:comment:confluence` | [Comment](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-comment/) |
-| `confluence attachment list` | `read:attachment:confluence` | [Attachment](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-attachment/) |
-| `confluence space` | `read:space:confluence` | [Space](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-space/) |
-| `confluence children` | `read:hierarchical-content:confluence` | [Children](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-children/) |
-| `confluence create` | `write:page:confluence`, `read:space:confluence` | [Page](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-page/) |
-| `confluence update` | `write:page:confluence`, `read:page:confluence` without `--base-version` | [Page](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-page/) |
-| `confluence delete` | `delete:page:confluence` | [Page](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-page/) |
-| `confluence comment add`, `confluence comment update` | `write:comment:confluence`, and `read:comment:confluence` to update | [Comment](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-comment/) |
-| `confluence comment delete` | `delete:comment:confluence` | [Comment](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-comment/) |
-| `confluence property set`, `confluence property delete` | `read:page:confluence`, `write:page:confluence` | [Content properties](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-content-properties/) |
-| `confluence label add`, `confluence label remove` | `write:confluence-content` | [Content labels](https://developer.atlassian.com/cloud/confluence/rest/v1/api-group-content-labels/) |
-| `confluence attachment upload` | `write:confluence-file` | [Content attachments](https://developer.atlassian.com/cloud/confluence/rest/v1/api-group-content---attachments/) |
-
-After enabling a scope on the app and adding it to the profile, run `auth login` again; an existing token does not gain it.
-
-> **Headless and AI agents:** on a desktop OS the keychain can block on a GUI prompt. Set `ATLASSIAN_NO_KEYCHAIN=1` for the environment to use the 0600 file store instead, and keep it set; while it is set, `auth logout` clears only the file store. If you have signed in with the keychain, run `auth logout` once before setting it; a session left in the keychain is used again whenever the flag is unset.
-
-### Service account
-
-```bash
+# Service account
 export ATLASSIAN_AUTH_METHOD=service_account
 export ATLASSIAN_CLIENT_ID="..."
 export ATLASSIAN_CLIENT_SECRET="..."
-# ATLASSIAN_CLOUD_ID is needed when the credential reaches several sites, or discovery finds none
-```
 
-```toml
-[default.auth]
-method = "service_account"
-client_id = "..."
-client_secret = "..."
-```
-
-### Scoped API token
-
-```bash
-export ATLASSIAN_AUTH_METHOD=scoped_token
-export ATLASSIAN_DOMAIN="company.atlassian.net"   # resolves the cloud ID
+# API token
+export ATLASSIAN_AUTH_METHOD=scoped_token          # basic for a classic token without scopes
+export ATLASSIAN_DOMAIN="company.atlassian.net"
 export ATLASSIAN_EMAIL="user@example.com"
 export ATLASSIAN_API_TOKEN="..."
 ```
 
-The cloud ID is read from `https://{domain}/_edge/tenant_info`, which needs no credentials and is this method's only request to the site host. Set `ATLASSIAN_CLOUD_ID` or `[auth].cloud_id` to skip it; the domain is then unnecessary. `config validate` checks the identity through Jira, so a token with only Confluence scopes fails it while still working: check such a token with `confluence space list`.
-
-### Classic API token (`basic`)
-
-```toml
-[default]
-domain = "company.atlassian.net"
-
-[default.auth]
-method = "basic"
-email = "user@example.com"
-token = "..."
-```
-
-The same values can come from `ATLASSIAN_AUTH_METHOD=basic`, `ATLASSIAN_DOMAIN`, `ATLASSIAN_EMAIL` and `ATLASSIAN_API_TOKEN`.
+- **Cloud ID** — found automatically. Set `ATLASSIAN_CLOUD_ID` when it cannot be found or the credential reaches several sites. With it set, `scoped_token` needs no `domain`.
+- **Confluence-only tokens** — `config validate` checks the identity through Jira, so a token with only Confluence scopes fails it while still working. Check one with `confluence space list`.
+- **Config file** — the same values can be `domain`, and `method`, `email`, `token`, `client_id`, `client_secret` and `cloud_id` under `[auth]`.
 
 ---
 
@@ -261,7 +327,7 @@ The same values can come from `ATLASSIAN_AUTH_METHOD=basic`, `ATLASSIAN_DOMAIN`,
 
 ### Files and profiles
 
-Configuration is read from, highest priority first: the `--config <file>` path, a project file (`.atlassian.toml` or `.atlassian/config.toml`, found by walking up from the working directory), and the global `~/.config/atlassian-cli/config.toml`. `config init --global` writes a commented starter with all four methods.
+Use separate profiles when the account, site or permissions differ, and select one with `atlassian-cli --profile work ...`.
 
 ```toml
 [default.auth]
@@ -277,85 +343,126 @@ email = "user@example.com"
 token = "..."
 ```
 
-Select a profile with `atlassian-cli --profile work ...`; separate profiles when the account, site or permissions differ.
+```bash
+atlassian-cli config init --global       # write a starter file; never overwrites an existing one
+atlassian-cli config edit --global       # open it in EDITOR
+atlassian-cli config path                # path of the file in use
+atlassian-cli config list                # files read, their profiles, auth environment variables
+atlassian-cli config show                # the resolved profile (secrets masked)
+atlassian-cli config validate            # check the credentials against Atlassian
+```
+
+- `init`, `edit` and `path` act on the global file with `--global`, or on the file `--config <file>` names. With neither, `init` creates `./.atlassian.toml`, and `edit` and `path` look for the project file, then the global one.
+- `EDITOR` can carry arguments, as in `code --wait`. Quote a path containing spaces or backslashes inside the value: `'C:\Program Files\Microsoft VS Code\Code.exe' --wait`.
 
 ### Precedence
 
-Settings resolve as CLI flags > environment variables > `--config` file > project file > global file. An omitted setting inherits from the next file, and an explicit `[]` clears an inherited list. A blank environment variable counts as unset.
+| Rank | Source | Location |
+|:---:|---|---|
+| 1 | CLI flags | `--domain`, `--email` and others |
+| 2 | Environment variables | a blank value counts as unset |
+| 3 | Named file | `--config <file>` |
+| 4 | Project file | `.atlassian.toml` or `.atlassian/config.toml`, found by walking up from the working directory |
+| 5 | Global file | `~/.config/atlassian-cli/config.toml` |
 
-For the selected profile, the highest-priority file that defines an `[auth]` section supplies the whole section: omitting the section keeps authentication from a lower file, but a credential omitted inside it is not inherited. Each credential then resolves as CLI flag > environment variable > that section. Choosing another method through `ATLASSIAN_AUTH_METHOD` discards the file's credentials, so supply the new method's values through flags or environment variables.
+- **Ordinary settings inherit one by one.** An omitted setting comes from the next file, and an explicit `[]` clears an inherited list.
+- **`[auth]` inherits as a whole section.** Only the section of the highest-ranked file that has one is used, and a credential missing from it is not filled in from another file.
+- **Switching methods with `ATLASSIAN_AUTH_METHOD`** discards the file's credentials. Give the new method's values through flags or environment variables.
 
-### Managing configuration
-
-- `config path` and `config edit` target the `--config` file when given, and the global file with `--global`.
-- `atlassian-cli --config <file> config init` writes a starter there and never overwrites an existing file.
-- `config list` returns the files read in precedence order, including an explicit one, the profiles they define and the authentication environment variables that are set.
-- `config show` prints the resolved profile as TOML with secrets masked.
-- `EDITOR` is an executable followed by arguments in POSIX quoting on every platform, for example `code --wait`. Quote a path containing spaces or backslashes inside the value: `'C:\Program Files\Microsoft VS Code\Code.exe' --wait`.
-
-### Scope filters and response size
+### Search scope and response size
 
 ```toml
 [default.jira]
-projects_filter = ["PROJ1", "PROJ2"]       # injected into JQL that names no project
-search_default_fields = ["key", "summary", "status"]
+projects_filter = ["PROJ1", "PROJ2"]
 search_custom_fields = ["customfield_10015"]
 
 [default.confluence]
-spaces_filter = ["TEAM"]                    # injected into CQL that names no space
+spaces_filter = ["TEAM"]
 
 [default.performance]
 request_timeout_ms = 30000
-rate_limit_delay_ms = 200
-
-[default.optimization]
-response_exclude_fields = ["self", "avatarUrls", "iconUrl"]
 ```
 
-With `projects_filter`, `status = Open` runs as `project IN ("PROJ1","PROJ2") AND (status = Open)`, while a query that already names a project runs unchanged. Without `--fields`, `jira search` requests a default set of 17 fields: `search_default_fields` replaces it, and `search_custom_fields` extends it. The environment variables `JIRA_PROJECTS_FILTER`, `CONFLUENCE_SPACES_FILTER`, `JIRA_SEARCH_DEFAULT_FIELDS`, `JIRA_SEARCH_CUSTOM_FIELDS`, `RESPONSE_EXCLUDE_FIELDS` and `REQUEST_TIMEOUT_MS` override these settings.
+| Setting and environment variable | Default | Effect |
+|---|---|---|
+| `jira.projects_filter`<br>`JIRA_PROJECTS_FILTER` | none | injected into JQL that names no project |
+| `confluence.spaces_filter`<br>`CONFLUENCE_SPACES_FILTER` | none | injected into CQL that names no space |
+| `jira.search_default_fields`<br>`JIRA_SEARCH_DEFAULT_FIELDS` | 17 default fields | replaces the fields requested without `--fields` |
+| `jira.search_custom_fields`<br>`JIRA_SEARCH_CUSTOM_FIELDS` | none | added to the 17 defaults; ignored when `search_default_fields` is set |
+| `optimization.response_exclude_fields`<br>`RESPONSE_EXCLUDE_FIELDS` | a built-in list (`self`, `avatarUrls`, ...) | fields dropped from responses; setting it replaces the built-in list |
+| `performance.request_timeout_ms`<br>`REQUEST_TIMEOUT_MS` | `30000` | request timeout in ms, 100 to 600000 |
+| `performance.rate_limit_delay_ms` | `200` | pause in ms between requests when fetching several pages; no environment variable |
+
+Separate list items with commas in an environment variable. With the example above, `status = Open` runs as `project IN ("PROJ1","PROJ2") AND (status = Open)`, and a query that already names a project runs unchanged.
 
 ---
 
 ## Errors and exit codes
 
-A runtime failure prints one JSON object to stderr; stdout carries results only. Usage errors, such as an unknown option, print text and exit with `2`. A command can fail after printing output (`--stream` writes pages as they arrive), so read the exit code rather than the presence of output.
+A runtime failure prints one JSON object to stderr, on a single line; it is broken up here for reading.
 
 ```json
-{"error":{"message":"Failed to get issue (404 Not Found)","status":404,"operation":"get issue","details":{"errorMessages":["Issue does not exist or you do not have permission to see it."],"errors":{}}}}
+{
+  "error": {
+    "message": "Failed to get issue (404 Not Found)",
+    "status": 404,
+    "operation": "get issue",
+    "details": {
+      "errorMessages": ["Issue does not exist or you do not have permission to see it."],
+      "errors": {}
+    }
+  }
+}
 ```
 
-API failures carry `status` and `operation`, Atlassian's JSON error body as `details` (on Jira, `details.errors` names each refused field and why), and a `hint` when a remediation is known; a 429 also carries `retryAfterSeconds` and `rateLimitReason` when Atlassian sends them. Reads and idempotent requests retry a 429 up to three times, waiting the longer of what the server asks and a backoff that starts at two seconds and doubles, and a wait longer than 60 seconds is returned to the caller rather than slept through. Any other write may already have been applied, so it returns at once; check whether it took effect before sending it again. An upload is not retried because its body cannot be resent, and running it again adds a new version of the same file. The policies are in Atlassian's rate limiting guides for [Jira](https://developer.atlassian.com/cloud/jira/platform/rate-limiting/) and [Confluence](https://developer.atlassian.com/cloud/confluence/rate-limiting/).
-
 | Exit code | Meaning |
-|---|---|
+|:---:|---|
 | `0` | success |
 | `1` | generic failure |
-| `2` | usage error |
-| `3` | authentication or permission (401, 403), or no usable credential configured or stored |
+| `2` | usage error (printed as text, not JSON) |
+| `3` | authentication or permission (401, 403), or no usable credential |
 | `4` | not found (404) |
 | `5` | rate limited (429) |
 | `6` | server error (5xx) |
+
+| Error field | Present when | Content |
+|---|---|---|
+| `message` | always | what failed |
+| `status`, `operation` | the API failed | the HTTP status and the operation |
+| `details` | Atlassian answered with JSON | the error body; on Jira, `details.errors` names each refused field and why |
+| `hint` | a remedy is known | what to do next |
+| `retryAfterSeconds`, `rateLimitReason` | Atlassian sent them with a 429 | how long to wait, and the limit reached |
+
+Judge success by the exit code, not by the presence of output: `--stream` writes pages as they arrive, so it can fail after printing some.
+
+### Retrying a 429
+
+- **Automatic retries** — only reads and idempotent requests, up to three times. Each waits the longer of what the server asks and a backoff that starts at two seconds and doubles; a wait over 60 seconds exits with `5` at once.
+- **Writes that were not retried** — they may already have been applied, so check before sending them again.
+- **Attachment uploads** — never retried, because the body cannot be resent. Running one again adds a new version of the same file.
+- **Limit policies** — see Atlassian's guides for [Jira](https://developer.atlassian.com/cloud/jira/platform/rate-limiting/) and [Confluence](https://developer.atlassian.com/cloud/confluence/rate-limiting/).
 
 ---
 
 ## Troubleshooting
 
-- **401 with `basic` or `scoped_token`** — the token expired, or its shape does not match the method: a token with scopes needs `scoped_token`, a classic one needs `basic`. Read the `hint` before replacing credentials.
-- **401 "scope does not match"** — the OAuth token lacks a scope this endpoint needs; other commands still work. Grant the scope, add it to the profile and run `auth login` again.
-- **403 for API tokens** — an administrator may have blocked API tokens; use a service account instead.
-- **`Failed to resolve cloud_id`** — `_edge/tenant_info` could not be read; pin `cloud_id`.
-- **`invalid_client` from a service account** — the client ID or secret is wrong; check with `config validate`.
-- **`Multiple Atlassian sites found`** — the credential reaches several sites; pin `cloud_id`.
-- **`No accessible Atlassian sites found`** — site discovery for the service account returned nothing; pin `cloud_id`, which `https://<site>.atlassian.net/_edge/tenant_info` reports.
-- **`Invalid Atlassian domain`** — the domain must end with `.atlassian.net`.
-- **`Profile 'X' not found`** — no file read defines that profile; check `config list`.
-- **Unexpected search fields** — `--fields` wins over `search_default_fields`, which wins over the 17 defaults plus `search_custom_fields`.
+| Symptom | Cause | Fix |
+|---|---|---|
+| 401 with `basic` or `scoped_token` | an expired token, a token that does not match the method, or a missing scope | read the `hint`; a token with scopes needs `scoped_token`, one without needs `basic` |
+| 401 `scope does not match` | the OAuth token lacks this command's scope | [add the scope](#oauth-20-3lo--recommended) and run `auth login` again |
+| 403 for API tokens | an administrator may have blocked API tokens | use a service account |
+| `Failed to resolve cloud_id` | `_edge/tenant_info` could not be read | set `cloud_id` |
+| `invalid_client` from a service account | the client ID or secret is wrong | correct it and check with `config validate` |
+| `Multiple Atlassian sites found` | the credential reaches several sites | set `cloud_id` |
+| `No accessible Atlassian sites found` | site discovery for the service account returned nothing | set the `cloud_id` that `https://<site>.atlassian.net/_edge/tenant_info` reports |
+| `Invalid Atlassian domain` | the domain does not end with `.atlassian.net` | use the form `company.atlassian.net` |
+| `Profile 'X' not found` | no file read defines that profile | check `config list` |
 
 ---
 
 ## Development
 
-Development commands and compatibility contracts are in [AGENTS.md](AGENTS.md). Report problems at <https://github.com/junyeong-ai/atlassian-cli/issues>.
+Development commands and compatibility contracts are in [AGENTS.md](AGENTS.md). Report problems in [GitHub Issues](https://github.com/junyeong-ai/atlassian-cli/issues).
 
 ---
 
