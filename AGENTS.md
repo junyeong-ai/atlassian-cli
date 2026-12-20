@@ -1,140 +1,77 @@
 # atlassian-cli
 
-Rust 2024 library and single binary for Atlassian Cloud. The project supports
-only the latest stable Rust: `rust-toolchain.toml` pins it and `Cargo.toml`'s
-`rust-version` names the same release, so raise both together; a test holds
-them and the READMEs to one version.
+Rust library and single binary for Atlassian Cloud. It supports only the latest
+stable Rust; add no compatibility for older releases.
 
-## Development
+## Checks
 
 ```bash
-cargo build --release --locked
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 cargo nextest run --workspace --all-features --locked
 cargo test --workspace --all-features --doc --locked
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps --locked
 cargo deny check advisories bans licenses sources
 ```
 
-After changing CLI definitions, regenerate the command reference:
+Tests run offline: HTTP goes to wiremock, through the public function or the
+binary rather than internals. Write to a real Atlassian site only when asked,
+because a configured profile reaches a live workspace.
 
-```bash
-cargo run --locked --example cli_reference > docs/cli.md
-```
+## What cannot be taken back
 
-Use the existing wiremock fixtures for HTTP behavior. Test the production entry
-point, request and observable result. Keep tests deterministic and offline;
-real Atlassian workspaces are optional manual validation. Add coverage for changed
-contracts and failure paths rather than repeating implementation details.
+- **A release.** Pushing a `v*` tag publishes the release `self update`
+  installs, and the release workflow runs no tests. Tag only when asked, and
+  only a commit on `main` whose CI passed.
+- **A released binary.** `self update` runs the code of the installed version,
+  so no later release can repair it. Installed versions rely on the archive name
+  `atlassian-cli-v{version}-{target}.tar.gz`, its `.sha256` sidecar, the
+  binary's path inside the archive, the `atlassian-cli {version}` line
+  `--version` prints, and `self skill install`. The tests hold these together
+  within one commit only. Removing the `gnu` archives in 0.16.0 left Linux
+  installations of 0.15.0 and earlier unable to update themselves.
+- **A stored session.** Tokens are addressed by the keychain service name, the
+  profile name and the layout of `credentials.json`. Change one and the old
+  tokens stay where neither `auth logout` nor `self uninstall` finds them.
+- **A leaked credential.** A type that holds a secret uses `SecretString` or a
+  redacting `Debug`, and the secret stays out of serialization, errors and logs.
+  Request hosts come only from `AuthStrategy::build_url`: an entry point taking
+  an absolute URL from a caller or a response would send a reusable credential
+  to whatever host it names.
 
-## Module boundaries
+## Contracts
 
-- `src/cli.rs`: Clap command definitions, defaults and option relationships.
-- `src/main.rs`: command dispatch, process output and installation orchestration.
-- `src/commands/`: Jira and Confluence command execution.
-- `src/client.rs`: authenticated HTTP requests, API errors and rate-limit retries.
-- `src/config.rs`: profile loading, validation and per-field auth resolution.
-- `src/auth/`: authentication strategies, the OAuth flow and token storage.
-- `src/editor.rs`: editor command parsing and literal file argument construction.
-- `src/jira/api/`: issue, comment, link, worklog and agile operations.
-- `src/confluence/api/`: page, content and space operations; `api.rs` owns search,
-  comment traversal and shared cursor pagination.
-- `src/dist/`: installation lifecycle and GitHub releases, independent of Atlassian.
-- `src/markdown/`: Markdown conversion to and from ADF and Confluence storage format.
+- Scripts and the skill read option names, output fields, exit codes and config
+  keys, and other crates can use what `src/lib.rs` exports, `jira::api` and
+  `confluence::api` included. Renaming or removing one is a breaking change: ask
+  first.
+- A command's result is JSON on stdout: lists as `{"items": [...]}`, a creating
+  write as the new identifiers (plus `url` for an issue or page), any other
+  write as `{}`. Progress and diagnostics go to stderr.
+- `delete` destroys a resource and `remove` detaches an association. Deleting a
+  whole resource requires `--yes`, checked in the command handler; removing part
+  of one requires an unambiguous identifier.
+- List endpoints go through `paginate` (Jira) or `fetch_all_v2_results`
+  (Confluence): a single GET returns the first page as if it were the whole list.
+- Identifiers enter a path through `http_utils::encode_path_segment`, including
+  ones a response returned. Required response fields are read through the
+  `response` helpers, so a malformed success is an error.
+- Decide on status codes and documented fields, never on the wording of a server
+  message, which Atlassian changes without notice.
 
-Read the relevant module guide before changing its contracts:
-[authentication](src/auth/CLAUDE.md), [Jira](src/jira/CLAUDE.md),
-[Confluence](src/confluence/CLAUDE.md), [distribution](src/dist/CLAUDE.md),
-[Markdown](src/markdown/CLAUDE.md).
+These look outdated and are not. Confluence search, label writes and attachment
+uploads stay on v1, because v2 has no equivalent. `/priority` stays although
+deprecated, because its replacement needs an admin scope. Epic membership edits
+the issue's `parent`, because the agile epic endpoints do not work for
+team-managed projects.
 
-Preserve the public exports through `jira::api`, `confluence::api`, and their
-parent modules. Add functionality within its owning module and share helpers
-only where their contracts are the same.
+## Documents
 
-## User contracts
-
-- Auth selection is explicit: `basic`, `scoped_token`, `service_account`, `oauth`.
-  For the selected profile, the highest-priority file defining an auth section
-  replaces that section entirely; omitted sections preserve the earlier auth.
-  Resolve each credential field in order: CLI > environment > config file.
-- Configuration management honors `--config`; `--global` selects the global
-  target for init, path and edit. Render resolved configuration through
-  `Config::redacted_toml`, preserving TOML keys and values with masked secrets.
-  File-layer operational DTOs retain field presence; only runtime settings apply
-  defaults. Omitted fields inherit; explicit empty lists clear earlier lists.
-  `EDITOR` uses POSIX quoting on every platform; pass an absolute config path as
-  its own argument.
-- Root options precede the subcommand. `--format` names the rich-text
-  representation: `adf` or `storage` by default (`html` remains an alias), or
-  `markdown`, which converts read content inside the JSON envelope and write
-  bodies before they are sent. Body arguments take `-` for standard input and
-  refuse it empty. Search streaming emits JSONL without a trailing
-  summary; progress and diagnostics use stderr. Retain search results only in
-  non-streaming mode; streaming keeps a cumulative count and cursor history.
-- Every command writes its result to stdout as JSON, except `config show`
-  (the resolved profile as TOML) and `completions` (a shell script).
-- Runtime failures emit one JSON error object to stderr; an API failure
-  carries Atlassian's JSON error body as `details`, and a text body stays in
-  the message, cut at 1000 characters. Clap usage errors use text and exit 2. Exit codes: 1 generic, 3 auth/permission or no usable
-  credential, 4 missing resource, 5 rate limit, 6 server error. Output may
-  precede a later failure.
-- Lists use an `items` envelope. Creating writes return the identifiers callers
-  need, and an issue or page create also its web `url`; side-effect-only writes
-  return `{}`. Extract required response fields
-  with `response` helpers; malformed successful responses are errors.
-- `delete` destroys a resource; `remove` detaches an association (a link,
-  label or watcher). Whole-resource deletion requires `--yes` at the CLI
-  boundary. Targeted sub-resource removals require an unambiguous identifier.
-
-## HTTP and authentication
-
-- API functions take service-relative paths and send through `ApiClient::execute`.
-  Request hosts come only from the configured auth strategy. Pagination links
-  contribute their path and query, never their authority.
-- Percent-encode identifiers with `http_utils::encode_path_segment`; use the
-  request query builder for parameter values. Validate cloud IDs before routing.
-- Retry a 429 automatically only for idempotent requests: an idempotent method,
-  or a POST declared idempotent through `ApiClient::execute_idempotent`.
-  Atlassian does not promise a rate-limited request went unprocessed, so other
-  writes return the 429 at once. A 429 error carries `retryAfterSeconds` and
-  `rateLimitReason` when the server sent them. Retry at most three times with
-  jitter, refreshing authorization before each retry.
-  Wait the longer of `Retry-After` (either form) and an exponential backoff
-  from two seconds; surface waits over 60 seconds to the caller instead of
-  retrying early. Multipart bodies are not replayed, and no
-  other failure is retried.
-- Pagination validates the raw collection and end signal before filtering each
-  result. Use the existing Jira page contracts and Confluence cursor walker.
-- Jira search uses `/rest/api/3/search/jql`. Boards and sprints use
-  `/rest/agile/1.0`; epic membership edits the issue `parent`. Confluence CQL
-  search uses v1; v2 reads coexist with supported v1 label and attachment
-  writes. Check endpoint support against the official specs before changing
-  versions.
-- Apply the configured request timeout to API calls and OAuth token exchanges.
-  Credential-bearing requests must not follow redirects.
-- Search scope detection distinguishes fields from values, including quoted field
-  names and logical operators; preserve the original sorting suffix. Share this
-  handling through `query_utils` rather than adding endpoint-specific detection.
-- Secrets must stay out of Debug output, logs, help and resolved config output.
-  Preserve `SecretString`, redacted Debug implementations and serialization
-  exclusions on auth configuration.
-- OAuth uses PKCE S256, CSRF state validation and a literal loopback IP. Token
-  persistence uses the OS keychain or an atomic restricted-permission file.
-  Serialize file mutations with the persistent sidecar lock. Blocking keychain
-  operations and file-lock waits run outside Tokio reactor threads.
-
-## Releases and documentation
-
-Text files use LF on every platform through `.gitattributes`; embedded skill and
-generated reference content must remain byte-stable. Commit `Cargo.lock`; pin
-GitHub Actions to complete commit SHAs. Keep the release
-matrix and `dist::target` aligned. Preserve checksum verification before staging
-or running a downloaded binary and verify its version before replacement.
-
-The distributable skill is `.claude/skills/jira-confluence/SKILL.md` and is
-compiled into the binary. Its version and both README release versions must
-match `Cargo.toml`. Keep `README.md` and `README.en.md` structurally identical:
-the same sections in the same order with the same examples. Put exhaustive CLI
-syntax in the generated reference and task guidance in the skill. Document
-external service policies with authoritative links and distinguish API-token,
-OAuth app and service-account behavior.
+- Why an implementation is the way it is belongs in the doc comment beside it,
+  not in a guide.
+- `.claude/skills/jira-confluence/SKILL.md` is compiled into the binary, so it
+  describes exactly the version it ships with. It holds what `--help` does not
+  say, with what cannot be undone first: after a context compaction Claude Code
+  keeps only the first 5,000 tokens of a skill.
+- `README.md` (Korean) and `README.en.md` keep the same sections, order and
+  examples.

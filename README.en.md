@@ -346,7 +346,7 @@ API failures carry `status` and `operation`, Atlassian's JSON error body as `det
 
 ## Development
 
-Development commands, architecture and compatibility contracts are in [AGENTS.md](AGENTS.md). Report problems at <https://github.com/junyeong-ai/atlassian-cli/issues>.
+Development commands and compatibility contracts are in [AGENTS.md](AGENTS.md). Report problems at <https://github.com/junyeong-ai/atlassian-cli/issues>.
 
 ---
 

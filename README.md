@@ -346,7 +346,7 @@ API 실패에는 `status`와 `operation`이 있고, Atlassian이 JSON으로 답�
 
 ## 개발
 
-개발 명령, 아키텍처, 호환성 계약은 [AGENTS.md](AGENTS.md)에 있습니다. 문제는 <https://github.com/junyeong-ai/atlassian-cli/issues>에 알려 주십시오.
+개발 명령과 호환성 계약은 [AGENTS.md](AGENTS.md)에 있습니다. 문제는 <https://github.com/junyeong-ai/atlassian-cli/issues>에 알려 주십시오.
 
 ---
 

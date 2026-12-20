@@ -39,7 +39,7 @@ coordinated disclosure date has been agreed.
 
 `atlassian-cli` resolves credentials in strict precedence order:
 **CLI flag → environment variable → config file**, mediated by
-`config::AuthResolver` (see [AGENTS.md](../AGENTS.md)).
+`config::AuthResolver` (see [Precedence](../README.en.md#precedence)).
 Credential storage depends on the authentication method:
 
 - API tokens and OAuth client secrets are supplied by CLI, environment or a
