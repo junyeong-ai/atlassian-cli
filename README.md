@@ -16,11 +16,10 @@
 - **네 가지 인증** — OAuth 2.0 (3LO), 서비스 계정, scoped API 토큰, classic API 토큰을 지원합니다.
 
 ```mermaid
-flowchart LR
+flowchart TD
     person["사람 · 스크립트"] --> cli(["atlassian-cli"])
     agent["AI 에이전트"] -- "jira-confluence 스킬" --> cli
-    cli <--> jira["Jira Cloud"]
-    cli <--> confluence["Confluence Cloud"]
+    cli <--> cloud["Jira Cloud<br/>Confluence Cloud"]
     cli -- "stdout" --> result["결과 JSON"]
     cli -- "stderr" --> error["오류 JSON"]
 ```
@@ -217,12 +216,12 @@ atlassian-cli self uninstall --yes [--keep-skill] [--keep-credentials] [--purge-
 ## 인증
 
 ```mermaid
-flowchart LR
-    who{"누구의 권한으로<br/>실행합니까?"}
-    who -- "서비스 계정" --> service["service_account<br/>자동화 · CI"]
-    who -- "내 계정" --> browser{"브라우저로<br/>로그인할 수 있습니까?"}
-    browser -- "예" --> oauth["oauth<br/>권장"]
-    browser -- "아니요, API 토큰 사용" --> scope{"토큰에 scope가<br/>있습니까?"}
+flowchart TD
+    who{{"누구의 권한으로 실행합니까?"}}
+    who -- "서비스 계정" --> service["service_account"]
+    who -- "내 계정" --> browser{{"브라우저로 로그인할 수 있습니까?"}}
+    browser -- "예" --> oauth["oauth (권장)"]
+    browser -- "아니요, API 토큰 사용" --> scope{{"토큰에 scope가 있습니까?"}}
     scope -- "있음" --> scoped["scoped_token"]
     scope -- "없음" --> basic["basic"]
 ```

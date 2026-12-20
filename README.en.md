@@ -16,11 +16,10 @@
 - **Four authentication methods** — OAuth 2.0 (3LO), service accounts, scoped API tokens and classic API tokens.
 
 ```mermaid
-flowchart LR
+flowchart TD
     person["People · scripts"] --> cli(["atlassian-cli"])
     agent["AI agents"] -- "jira-confluence skill" --> cli
-    cli <--> jira["Jira Cloud"]
-    cli <--> confluence["Confluence Cloud"]
+    cli <--> cloud["Jira Cloud<br/>Confluence Cloud"]
     cli -- "stdout" --> result["Result JSON"]
     cli -- "stderr" --> error["Error JSON"]
 ```
@@ -217,12 +216,12 @@ atlassian-cli self uninstall --yes [--keep-skill] [--keep-credentials] [--purge-
 ## Authentication
 
 ```mermaid
-flowchart LR
-    who{"Whose permissions<br/>should it run with?"}
-    who -- "A service account" --> service["service_account<br/>automation · CI"]
-    who -- "My account" --> browser{"Can you sign in<br/>with a browser?"}
-    browser -- "Yes" --> oauth["oauth<br/>recommended"]
-    browser -- "No, with an API token" --> scope{"Does the token<br/>have scopes?"}
+flowchart TD
+    who{{"Whose permissions should it run with?"}}
+    who -- "A service account" --> service["service_account"]
+    who -- "My account" --> browser{{"Can you sign in with a browser?"}}
+    browser -- "Yes" --> oauth["oauth (recommended)"]
+    browser -- "No, with an API token" --> scope{{"Does the token have scopes?"}}
     scope -- "Yes" --> scoped["scoped_token"]
     scope -- "No" --> basic["basic"]
 ```
