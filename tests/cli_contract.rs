@@ -239,10 +239,9 @@ fn invalid_editor_commands_leave_the_config_untouched() {
     }
 }
 
-/// `-` with nothing piped in is a forgotten redirect. It is refused before any
-/// request is sent, because taking it as the body would blank the page.
-#[test]
-fn a_body_read_from_empty_standard_input_is_refused() {
+/// Run a command under a complete `basic` profile that must fail before any
+/// request is sent, and return the message it reports.
+fn refusal(arguments: &[&str]) -> String {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("config.toml");
     std::fs::write(
@@ -251,34 +250,49 @@ fn a_body_read_from_empty_standard_input_is_refused() {
          email = \"user@example.com\"\ntoken = \"token\"\n",
     )
     .unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_atlassian-cli"));
+    for (name, _) in std::env::vars().filter(|(name, _)| name.starts_with("ATLASSIAN_")) {
+        command.env_remove(name);
+    }
+    let output = command
+        .arg("--config")
+        .arg(&path)
+        .args(arguments)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1), "{arguments:?}");
+    assert!(output.stdout.is_empty());
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    let error: serde_json::Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
+    error["error"]["message"].as_str().unwrap().to_string()
+}
+
+/// `-` with nothing piped in is a forgotten redirect. It is refused before any
+/// request is sent, because taking it as the body would blank the page.
+#[test]
+fn a_body_read_from_empty_standard_input_is_refused() {
     for arguments in [
         ["confluence", "update", "123", "Title", "-"].as_slice(),
         &[
             "jira", "comment", "add", "PROJ-1", "-", "--format", "markdown",
         ],
     ] {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_atlassian-cli"));
-        for (name, _) in std::env::vars().filter(|(name, _)| name.starts_with("ATLASSIAN_")) {
-            command.env_remove(name);
-        }
-        let output = command
-            .arg("--config")
-            .arg(&path)
-            .args(arguments)
-            .stdin(std::process::Stdio::null())
-            .output()
-            .unwrap();
-        assert_eq!(output.status.code(), Some(1), "{arguments:?}");
-        assert!(output.stdout.is_empty());
-        let stderr = String::from_utf8(output.stderr).unwrap();
-        let error: serde_json::Value =
-            serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
-        assert!(
-            error["error"]["message"]
-                .as_str()
-                .unwrap()
-                .contains("standard input"),
-            "{error}"
-        );
+        let message = refusal(arguments);
+        assert!(message.contains("standard input"), "{message}");
+    }
+}
+
+/// Deleting a whole resource takes an explicit confirmation, so a command that
+/// omits it is refused before any request is sent.
+#[test]
+fn deleting_a_whole_resource_without_confirmation_is_refused() {
+    for arguments in [
+        ["jira", "delete", "PROJ-1"].as_slice(),
+        &["jira", "delete", "PROJ-1", "--delete-subtasks"],
+        &["confluence", "delete", "123"],
+    ] {
+        let message = refusal(arguments);
+        assert!(message.contains("Re-run with --yes"), "{message}");
     }
 }
