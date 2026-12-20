@@ -86,47 +86,110 @@ pub async fn search(
     as_markdown: bool,
     client: &ApiClient,
 ) -> Result<Value> {
-    let final_jql = apply_project_filter(jql, client.config());
-    let url = "/rest/api/3/search/jql";
+    let jql = apply_project_filter(jql, client.config());
+    let fields = fields::resolve_search_fields(fields, as_markdown, client.config());
+    let page = fetch_search_page(&jql, &fields, limit, page_token, client).await?;
 
-    let resolved_fields = fields::resolve_search_fields(fields, as_markdown, client.config());
-
-    let mut body = json!({
-        "jql": final_jql,
-        "maxResults": limit,
-        "fields": resolved_fields,
-    });
-    if let Some(token) = page_token {
-        body["nextPageToken"] = json!(token);
-    }
-
-    let request = client
-        .post(Service::Jira, url)
-        .await?
-        .header("Content-Type", "application/json")
-        .json(&body);
-    let response = client.execute_idempotent("search", request).await?;
-
-    let data: Value = response.json().await?;
-
-    // A 2xx whose body has no `issues` array is schema drift, and reporting it
-    // as no matches is the silent truncation `paginate` exists to prevent. Read
-    // before filtering, as every other list does, so the error can only mean
-    // the response lacked the array rather than that a caller excluded it.
-    let Some(issues) = data["issues"].as_array().cloned() else {
-        anyhow::bail!("search succeeded but its response had no 'issues' array: {data}");
-    };
-    let next = read_next_page_token(&data)?;
-    let count = issues.len();
-    let mut result = list_envelope(issues, client);
+    let count = page.issues.len();
+    let mut result = list_envelope(page.issues, client);
     result["count"] = json!(count);
-    result["nextPageToken"] = json!(next);
+    result["nextPageToken"] = json!(page.next);
+    if !page.warnings.is_empty() {
+        result["warnings"] = json!(page.warnings);
+    }
 
     if as_markdown {
         convert_issues_to_markdown(&mut result);
     }
 
     Ok(result)
+}
+
+struct SearchPage {
+    issues: Vec<Value>,
+    next: Option<String>,
+    warnings: Vec<String>,
+}
+
+async fn fetch_search_page(
+    jql: &str,
+    fields: &[String],
+    limit: u32,
+    page_token: Option<&str>,
+    client: &ApiClient,
+) -> Result<SearchPage> {
+    let mut body = json!({
+        "jql": jql,
+        "maxResults": limit,
+        "fields": fields,
+    });
+    if let Some(token) = page_token {
+        body["nextPageToken"] = json!(token);
+    }
+    let request = client
+        .post(Service::Jira, "/rest/api/3/search/jql")
+        .await?
+        .header("Content-Type", "application/json")
+        .json(&body);
+    let search = client.execute_idempotent("search", request);
+
+    let (response, mut warnings) = match page_token {
+        None => {
+            let (response, errors) = tokio::join!(search, jql_errors(jql, client));
+            let response = response?;
+            let errors = errors.unwrap_or_else(|e| {
+                tracing::warn!("the query was not checked for names Jira does not know: {e:#}");
+                Vec::new()
+            });
+            (response, errors)
+        }
+        Some(_) => (search.await?, Vec::new()),
+    };
+    let data: Value = response.json().await?;
+
+    // Read before anything filters the body: `response_exclude_fields` is the
+    // caller's list, and a name in it matching a control field would delete the
+    // answer a walk reads its end from.
+    let Some(issues) = data["issues"].as_array().cloned() else {
+        anyhow::bail!("search succeeded but its response had no 'issues' array: {data}");
+    };
+    // Experimental in Jira's specification, so a warning of another shape is
+    // passed on as it came.
+    warnings.extend(data["warnings"].as_array().into_iter().flatten().map(|w| {
+        w["message"]
+            .as_str()
+            .map_or_else(|| w.to_string(), str::to_string)
+    }));
+    Ok(SearchPage {
+        issues,
+        next: read_next_page_token(&data)?,
+        warnings,
+    })
+}
+
+/// What Jira's parser rejects in `jql`. The search itself answers 200 for a
+/// project, status or field that does not exist and leaves that condition out,
+/// so its result is empty or wrong with nothing to say so.
+///
+/// Sent as a request that is not repeated, so a rate limit on the check never
+/// holds up the result.
+async fn jql_errors(jql: &str, client: &ApiClient) -> Result<Vec<String>> {
+    let request = client
+        .post(Service::Jira, "/rest/api/3/jql/parse")
+        .await?
+        .query(&[("validation", "strict")])
+        .json(&json!({ "queries": [jql] }));
+    let data: Value = client
+        .execute("check the query", request)
+        .await?
+        .json()
+        .await?;
+    let errors = data.pointer("/queries/0/errors").and_then(Value::as_array);
+    Ok(errors
+        .into_iter()
+        .flatten()
+        .filter_map(|e| e.as_str().map(str::to_string))
+        .collect())
 }
 
 /// The token for the page after this one. Absent or null is the endpoint's
@@ -158,9 +221,8 @@ pub async fn search_all(
     as_markdown: bool,
     client: &ApiClient,
 ) -> Result<Value> {
-    let final_jql = apply_project_filter(jql, client.config());
-    let url = "/rest/api/3/search/jql";
-    let resolved_fields = fields::resolve_search_fields(fields, as_markdown, client.config());
+    let jql = apply_project_filter(jql, client.config());
+    let fields = fields::resolve_search_fields(fields, as_markdown, client.config());
 
     // The same bound `paginate` carries, for the same reason: the walk ends
     // when the server stops handing out a token, and only a server that never
@@ -169,42 +231,30 @@ pub async fn search_all(
     // counterpart of `CursorTrail`'s repeated path.
     const MAX_PAGES: u32 = 10_000;
     let mut all_issues: Vec<Value> = Vec::new();
+    let mut warnings: Vec<String> = Vec::new();
     let mut total = 0usize;
     let mut next_page_token: Option<String> = None;
     let mut seen_tokens: std::collections::HashSet<String> = std::collections::HashSet::new();
 
     for page_num in 1..=MAX_PAGES {
-        let mut body = json!({
-            "jql": final_jql,
-            "maxResults": MAX_RESULTS_PER_PAGE,
-            "fields": resolved_fields,
-        });
-
-        if let Some(ref token) = next_page_token {
-            body["nextPageToken"] = json!(token);
+        let page = fetch_search_page(
+            &jql,
+            &fields,
+            MAX_RESULTS_PER_PAGE,
+            next_page_token.as_deref(),
+            client,
+        )
+        .await?;
+        for warning in page.warnings {
+            if !warnings.contains(&warning) {
+                eprintln!("  Warning: {warning}");
+                warnings.push(warning);
+            }
         }
+        let count = page.issues.len();
 
-        let request = client
-            .post(Service::Jira, url)
-            .await?
-            .header("Content-Type", "application/json")
-            .json(&body);
-        let response = client.execute_idempotent("search", request).await?;
-
-        let data: Value = response.json().await?;
-
-        // The walk takes its items and its end signal off the body before
-        // anything filters it, as `paginate` and both Confluence walks do:
-        // `response_exclude_fields` is the caller's list, and a name in it that
-        // matches a control field would delete the answer this loop reads.
-        // Filtering one issue at a time reaches exactly what it is for.
-        let Some(issues) = data["issues"].as_array().cloned() else {
-            anyhow::bail!("search succeeded but its response had no 'issues' array: {data}");
-        };
-        let next = read_next_page_token(&data)?;
-        let count = issues.len();
-
-        let processed_issues: Vec<Value> = issues
+        let processed_issues: Vec<Value> = page
+            .issues
             .into_iter()
             .map(|mut issue| {
                 filter::apply(&mut issue, client.config());
@@ -236,7 +286,7 @@ pub async fn search_all(
 
         // An empty page is not the end — with a token still live, breaking on
         // one drops every page after it.
-        let Some(token) = next else {
+        let Some(token) = page.next else {
             // Cleared rather than merely broken out of: the check after the
             // loop reads this to tell "the endpoint said stop" from "the page
             // bound ran out".
@@ -269,10 +319,14 @@ pub async fn search_all(
     if stream {
         Ok(Value::Null)
     } else {
-        Ok(json!({
+        let mut result = json!({
             "items": all_issues,
             "total": total
-        }))
+        });
+        if !warnings.is_empty() {
+            result["warnings"] = json!(warnings);
+        }
+        Ok(result)
     }
 }
 

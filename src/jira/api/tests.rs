@@ -1232,6 +1232,40 @@ async fn integ_search_hands_back_the_token_that_continues_it() {
     assert_eq!(result["nextPageToken"], "P3", "{result}");
 }
 
+/// A search ignores a name Jira does not know, so what its parser rejects and
+/// what the search itself warns of both reach the caller.
+#[tokio::test]
+async fn integ_search_reports_the_conditions_jira_ignored() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/rest/api/3/jql/parse"))
+        .and(body_string_contains("status = Typo"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "queries": [{ "query": "status = Typo", "errors": ["no such status"] }]
+        })))
+        .expect(2)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/rest/api/3/search/jql"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "issues": [], "warnings": [{ "type": "T", "message": "truncated" }]
+        })))
+        .mount(&server)
+        .await;
+
+    let client = mock_client(server.uri());
+    let page = search("status = Typo", 25, None, None, false, &client)
+        .await
+        .unwrap();
+    let all = search_all("status = Typo", None, false, false, &client)
+        .await
+        .unwrap();
+    for result in [page, all] {
+        assert_eq!(result["warnings"], json!(["no such status", "truncated"]));
+    }
+}
+
 /// JQL search is a POST that changes nothing, so a rate-limited page is
 /// asked for again instead of failing the read.
 #[tokio::test]

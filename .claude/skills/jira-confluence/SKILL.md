@@ -78,6 +78,7 @@ atlassian-cli confluence attachment upload 12345 ./diagram.png --minor
 
 ## Output and errors
 
+- `warnings` on a `jira search` means Jira ignored part of the query, such as a status that does not exist, so the items are empty or wrong. Fix the query before using them.
 - A search page carries `nextPageToken`; pass it as `--page-token`, and stop at `null`, not at a short page. `--all` follows every page whatever `--limit` says, and `--all --stream` writes JSONL.
 - A `projects_filter` or `spaces_filter` on the profile is added to queries that name no project or space, so a search can miss results outside it. Name one to search elsewhere.
 - `jira create` and `confluence create` return the new `url`; give the user that.
