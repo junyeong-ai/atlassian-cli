@@ -56,6 +56,7 @@ atlassian-cli jira worklog add PROJ-123 "2h 30m" --started 2026-08-22T09:30:00.0
 - An issue's epic is its `parent`: `epic assign` and `epic unassign` edit issues one at a time, and a failure says how many were already edited.
 - `sprint list --project` resolves the board itself, and asks for `--board` when the project has several.
 - `watcher add` and `watcher remove` act on the signed-in user only.
+- From January 11, 2027, `WAS`, `CHANGED` and `updatedBy()` search one year of change history by default, and three at most where the site's admin allows it; older changes are not found.
 
 ## Confluence
 
