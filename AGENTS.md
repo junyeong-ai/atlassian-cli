@@ -69,6 +69,8 @@ because a configured profile reaches a live workspace.
 - `.claude/skills/jira-confluence/SKILL.md` is compiled into the binary, so it
   describes exactly the version it ships with. It holds what `--help` does not
   say, with what cannot be undone first: after a context compaction Claude Code
-  keeps only the first 5,000 tokens of a skill.
+  keeps only the first 5,000 tokens of a skill. Its `allowed-tools` names
+  only commands that change nothing, at Atlassian or on this machine, because a
+  command it names runs without asking the user.
 - `README.md` (Korean) and `README.en.md` keep the same sections, order and
   examples.

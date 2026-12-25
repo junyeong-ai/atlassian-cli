@@ -215,7 +215,7 @@ atlassian-cli self uninstall --yes [--keep-skill] [--keep-credentials] [--purge-
 ```
 
 - **Update** — the downloaded binary is run to check its version before it replaces anything. If it cannot run, the installation stays as it was.
-- **Skill** — it is part of the binary. `self status` reports `stale` when the deployed copy differs from it.
+- **Skill** — it is part of the binary. `self status` reports `stale` when the deployed copy differs from it. While Claude Code uses the skill, reads run without asking; writes and downloads follow your permission settings.
 - **Removal** — deletes the binary, the skill and stored OAuth tokens. `--purge-config` also deletes the global config file; a project's `.atlassian.toml` is never touched.
 - **Refused removal** — when the keychain does not answer, or `ATLASSIAN_NO_KEYCHAIN` is set, tokens could stay behind in the keychain, so it deletes only `credentials.json` and stops. Fix the cause and run it again, or pass `--keep-credentials` to finish and leave the keychain's tokens.
 

@@ -1,7 +1,35 @@
 ---
 name: jira-confluence
 description: Searches, reads and edits Atlassian Cloud Jira issues and Confluence pages through atlassian-cli, in Markdown both ways, including comments, links, worklogs, sprints, epics, attachments and user lookup. Use when the user mentions Jira, Confluence, an issue key, JQL or CQL, or a wiki page, or asks to diagnose atlassian-cli authentication or manage its installation.
-allowed-tools: Bash(atlassian-cli *)
+allowed-tools:
+  - Bash(atlassian-cli jira get *)
+  - Bash(atlassian-cli jira search *)
+  - Bash(atlassian-cli jira comment list *)
+  - Bash(atlassian-cli jira transition list *)
+  - Bash(atlassian-cli jira link types *)
+  - Bash(atlassian-cli jira link list *)
+  - Bash(atlassian-cli jira worklog list *)
+  - Bash(atlassian-cli jira watcher list *)
+  - Bash(atlassian-cli jira user search *)
+  - Bash(atlassian-cli jira list *)
+  - Bash(atlassian-cli jira board list *)
+  - Bash(atlassian-cli jira sprint list *)
+  - Bash(atlassian-cli confluence search *)
+  - Bash(atlassian-cli confluence get *)
+  - Bash(atlassian-cli confluence children *)
+  - Bash(atlassian-cli confluence comment list *)
+  - Bash(atlassian-cli confluence comment get *)
+  - Bash(atlassian-cli confluence comment replies *)
+  - Bash(atlassian-cli confluence label list *)
+  - Bash(atlassian-cli confluence property list *)
+  - Bash(atlassian-cli confluence space *)
+  - Bash(atlassian-cli confluence attachment list *)
+  - Bash(atlassian-cli config list *)
+  - Bash(atlassian-cli config path *)
+  - Bash(atlassian-cli config show *)
+  - Bash(atlassian-cli config validate *)
+  - Bash(atlassian-cli auth status *)
+  - Bash(atlassian-cli self status *)
 ---
 
 # atlassian-cli

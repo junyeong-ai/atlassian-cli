@@ -215,7 +215,7 @@ atlassian-cli self uninstall --yes [--keep-skill] [--keep-credentials] [--purge-
 ```
 
 - **업데이트** — 내려받은 바이너리를 실행해 버전을 확인한 뒤 교체합니다. 실행되지 않으면 기존 설치를 그대로 둡니다.
-- **스킬** — 바이너리에 들어 있습니다. 배포된 사본이 바이너리의 것과 다르면 `self status`가 `stale`로 표시합니다.
+- **스킬** — 바이너리에 들어 있습니다. 배포된 사본이 바이너리의 것과 다르면 `self status`가 `stale`로 표시합니다. Claude Code가 이 스킬을 쓰는 동안 조회 명령은 묻지 않고 실행하고, 쓰기와 내려받기는 권한 설정을 따릅니다.
 - **제거** — 바이너리와 스킬, 저장된 OAuth 토큰을 지웁니다. `--purge-config`는 전역 설정 파일도 지우며, 프로젝트의 `.atlassian.toml`은 건드리지 않습니다.
 - **제거 거부** — 키체인이 응답하지 않거나 `ATLASSIAN_NO_KEYCHAIN`이 설정되어 있으면, 토큰이 키체인에 남을 수 있어 `credentials.json`만 지우고 멈춥니다. 원인을 해결하고 다시 실행하거나, `--keep-credentials`로 키체인의 토큰을 남기고 마칩니다.
 
