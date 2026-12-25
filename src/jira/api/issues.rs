@@ -65,9 +65,6 @@ pub async fn get_issue(
 
     let mut data: Value = response.json().await?;
 
-    // Filtered before converted, as the comment and search reads are: the ADF
-    // description becomes a string, and a key the caller excluded inside it
-    // would no longer be there to exclude.
     filter::apply(&mut data, client.config());
     if as_markdown {
         convert_issue_to_markdown(&mut data);

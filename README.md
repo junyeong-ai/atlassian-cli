@@ -388,7 +388,7 @@ request_timeout_ms = 30000
 | `confluence.spaces_filter`<br>`CONFLUENCE_SPACES_FILTER` | 없음 | space를 지정하지 않은 CQL에 주입 |
 | `jira.search_default_fields`<br>`JIRA_SEARCH_DEFAULT_FIELDS` | 기본 필드 17개 | `--fields`가 없을 때 요청할 필드를 대체 |
 | `jira.search_custom_fields`<br>`JIRA_SEARCH_CUSTOM_FIELDS` | 없음 | 기본 필드 17개에 추가. `search_default_fields`가 있으면 무시 |
-| `optimization.response_exclude_fields`<br>`RESPONSE_EXCLUDE_FIELDS` | `self`, `avatarUrls` 등 내장 목록 | 응답에서 뺄 필드. 지정하면 내장 목록을 대체 |
+| `optimization.response_exclude_fields`<br>`RESPONSE_EXCLUDE_FIELDS` | `self`, `avatarUrls` 등 내장 목록 | 응답에서 뺄 필드. 본문과 속성 값 안에서는 빼지 않음. 지정하면 내장 목록을 대체 |
 | `performance.request_timeout_ms`<br>`REQUEST_TIMEOUT_MS` | `30000` | 요청 제한 시간(ms), 100~600000 |
 | `performance.rate_limit_delay_ms` | `200` | 여러 페이지를 받을 때 요청 사이의 간격(ms). 환경 변수 없음 |
 

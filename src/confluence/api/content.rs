@@ -1,5 +1,6 @@
 use super::{fetch_all_v2_results, v2_list_envelope};
 use crate::client::{ApiClient, Service};
+use crate::filter;
 use crate::http_utils::{content_type_for_filename, encode_path_segment};
 use crate::response::require_field;
 use anyhow::Result;
@@ -54,13 +55,24 @@ pub async fn remove_label(page_id: &str, label: &str, client: &ApiClient) -> Res
 /// List all content properties on a page (v2). Properties are arbitrary JSON
 /// key/value metadata attached to a page — a clean place to store structured,
 /// machine-read state alongside the human-authored body.
+///
+/// The response filter trims what Confluence says about a property and never
+/// its `value`: that is the caller's own JSON, and `set_property` replaces it
+/// whole, so a key missing here would be lost on the next write.
 pub async fn get_properties(page_id: &str, client: &ApiClient) -> Result<Value> {
     let path = format!(
         "/wiki/api/v2/pages/{}/properties",
         encode_path_segment(page_id)
     );
-    let items = fetch_all_v2_results(client, "get properties", &path, &[]).await?;
-    Ok(v2_list_envelope(items, client))
+    let mut items = fetch_all_v2_results(client, "get properties", &path, &[]).await?;
+    for property in &mut items {
+        let value = property.get_mut("value").map(Value::take);
+        filter::apply(property, client.config());
+        if let Some(value) = value {
+            property["value"] = value;
+        }
+    }
+    Ok(json!({ "items": items }))
 }
 
 /// Create or update a content property on a page (upsert keyed by `key`). When

@@ -1,3 +1,4 @@
+use crate::jira::adf;
 use serde_json::Value;
 use std::collections::HashSet;
 
@@ -42,6 +43,11 @@ pub const DEFAULT_EXCLUDE_FIELDS: &[&str] = &[
     "extensions",
 ];
 
+/// Drop the configured noise fields from what Atlassian says about a resource.
+///
+/// An ADF document inside it is left whole: its keys are what the author wrote,
+/// an extension's parameters among them, and one missing from a read would be
+/// lost when the document is written back.
 pub fn apply(value: &mut Value, config: &crate::config::Config) {
     // Build a HashSet once so each lookup is O(1) instead of O(n) over the
     // ~38-entry exclude list for every object in every nested response.
@@ -56,6 +62,9 @@ pub fn apply(value: &mut Value, config: &crate::config::Config) {
 }
 
 fn apply_recursive(value: &mut Value, exclude_fields: &HashSet<&str>) {
+    if adf::validate_adf(value).is_ok() {
+        return;
+    }
     match value {
         Value::Object(map) => {
             // Drop only the configured noise keys. Empty strings are preserved:
@@ -130,5 +139,16 @@ mod tests {
         let issues = data["issues"].as_array().unwrap();
         assert!(!issues[0].as_object().unwrap().contains_key("self"));
         assert!(!issues[1].as_object().unwrap().contains_key("self"));
+    }
+
+    #[test]
+    fn a_document_is_left_as_its_author_wrote_it() {
+        let document = json!({ "type": "doc", "version": 1, "content": [{
+            "type": "extension",
+            "attrs": { "extensionKey": "chart", "parameters": { "icon": "bar", "expand": true } }
+        }]});
+        let mut issue = json!({ "fields": { "description": document, "iconUrl": "u" } });
+        apply(&mut issue, &create_test_config());
+        assert_eq!(issue, json!({ "fields": { "description": document } }));
     }
 }

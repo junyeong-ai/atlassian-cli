@@ -86,9 +86,6 @@ pub async fn get_comments(issue_key: &str, as_markdown: bool, client: &ApiClient
     );
     let items = paginate(&url, &[], "get comments", COMMENT_PAGE, client).await?;
 
-    // Filtered first, then converted: `adf_to_markdown` collapses the body
-    // object into a string, so a key the caller excluded would no longer be
-    // there to exclude. The Confluence side orders it the same way.
     let mut envelope = list_envelope(items, client);
     if as_markdown && let Some(comments) = envelope["items"].as_array_mut() {
         for comment in comments {

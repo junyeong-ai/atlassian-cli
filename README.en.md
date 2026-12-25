@@ -388,7 +388,7 @@ request_timeout_ms = 30000
 | `confluence.spaces_filter`<br>`CONFLUENCE_SPACES_FILTER` | none | injected into CQL that names no space |
 | `jira.search_default_fields`<br>`JIRA_SEARCH_DEFAULT_FIELDS` | 17 default fields | replaces the fields requested without `--fields` |
 | `jira.search_custom_fields`<br>`JIRA_SEARCH_CUSTOM_FIELDS` | none | added to the 17 defaults; ignored when `search_default_fields` is set |
-| `optimization.response_exclude_fields`<br>`RESPONSE_EXCLUDE_FIELDS` | a built-in list (`self`, `avatarUrls`, ...) | fields dropped from responses; setting it replaces the built-in list |
+| `optimization.response_exclude_fields`<br>`RESPONSE_EXCLUDE_FIELDS` | a built-in list (`self`, `avatarUrls`, ...) | fields dropped from responses, never from inside a body or a property value; setting it replaces the built-in list |
 | `performance.request_timeout_ms`<br>`REQUEST_TIMEOUT_MS` | `30000` | request timeout in ms, 100 to 600000 |
 | `performance.rate_limit_delay_ms` | `200` | pause in ms between requests when fetching several pages; no environment variable |
 

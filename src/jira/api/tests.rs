@@ -783,42 +783,6 @@ async fn integ_remove_link_still_answers_where_a_present_field_settles_it() {
     assert!(err.contains("No link runs from"), "{err}");
 }
 
-/// Once the description is a string, an exclude naming a key inside it has
-/// nothing left to match, so the filter has to run while the ADF is still
-/// an object.
-#[tokio::test]
-async fn integ_an_issue_is_filtered_before_its_description_becomes_a_string() {
-    let server = MockServer::start().await;
-    Mock::given(method("GET"))
-        .and(path("/rest/api/3/issue/ABC-1"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "key": "ABC-1",
-            "fields": {
-                "description": {
-                    "type": "doc",
-                    "version": 1,
-                    "content": [{
-                        "type": "paragraph",
-                        "content": [{ "type": "text", "text": "sensitive" }]
-                    }]
-                }
-            }
-        })))
-        .mount(&server)
-        .await;
-
-    let mut config = crate::test_utils::create_test_config();
-    config.optimization.response_exclude_fields = Some(vec!["text".to_string()]);
-    let client = crate::test_utils::mock_client_with_config(server.uri(), config);
-
-    let result = get_issue("ABC-1", None, true, &client).await.unwrap();
-    let description = result["fields"]["description"].as_str().unwrap();
-    assert!(
-        !description.contains("sensitive"),
-        "the excluded field reached the converted description: {result}"
-    );
-}
-
 /// Under Markdown every rich-text field becomes Markdown, wherever the issue
 /// holds it, and a value that only resembles a document is left as it came.
 #[tokio::test]
@@ -849,46 +813,6 @@ async fn integ_every_rich_text_field_of_an_issue_reads_as_markdown() {
     assert_eq!(fields["customfield_10050"], "notes");
     assert_eq!(fields["comment"]["comments"][0]["body"], "first");
     assert_eq!(fields["customfield_10060"]["value"], "not a document");
-}
-
-/// `adf_to_markdown` turns the body object into a string, and a key the
-/// caller excluded is not there to exclude once it is one. Filtering comes
-/// first for the same reason the single-issue read does it first.
-#[tokio::test]
-async fn integ_comments_are_filtered_before_the_body_becomes_a_string() {
-    let server = MockServer::start().await;
-    Mock::given(method("GET"))
-        .and(path("/rest/api/3/issue/ABC-1/comment"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "startAt": 0,
-            "total": 1,
-            "comments": [{
-                "id": "1",
-                "body": {
-                    "type": "doc",
-                    "content": [{
-                        "type": "paragraph",
-                        "content": [{ "type": "text", "text": "sensitive" }]
-                    }]
-                }
-            }]
-        })))
-        .mount(&server)
-        .await;
-
-    // `text` lives inside the ADF body. Filtered first it is gone before
-    // conversion; converted first it is already part of the string and no
-    // exclude can reach it.
-    let mut config = crate::test_utils::create_test_config();
-    config.optimization.response_exclude_fields = Some(vec!["text".to_string()]);
-    let client = crate::test_utils::mock_client_with_config(server.uri(), config);
-
-    let result = get_comments("ABC-1", true, &client).await.unwrap();
-    let body = result["items"][0]["body"].as_str().unwrap_or_default();
-    assert!(
-        !body.contains("sensitive"),
-        "the excluded field reached the converted body: {result}"
-    );
 }
 
 /// The site address a create reports its issue under.

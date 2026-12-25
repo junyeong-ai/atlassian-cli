@@ -829,21 +829,27 @@ async fn integ_get_labels_returns_items_envelope() {
 
 // --- Content properties ---------------------------------------------
 
+/// A property's value is the caller's own JSON and `set_property` replaces it
+/// whole, so a key the response filter took would be lost on the next write.
 #[tokio::test]
-async fn integ_get_properties_returns_items_envelope() {
+async fn integ_a_property_value_is_reported_whole() {
     let server = MockServer::start().await;
+    let value = json!({ "self": "me", "icon": { "expand": true } });
     Mock::given(method("GET"))
-        .and(path("/wiki/api/v2/pages/123/properties"))
+        .and(path("/wiki/api/v2/pages/9/properties"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "results": [{ "id": "p1", "key": "state", "value": { "phase": 1 } }]
+            "results": [{ "id": "p1", "key": "review", "value": value, "_links": {} }]
         })))
-        .expect(1)
         .mount(&server)
         .await;
 
-    let client = mock_client(server.uri());
-    let result = get_properties("123", &client).await.unwrap();
-    assert_eq!(result["items"][0]["key"], "state");
+    let listed = get_properties("9", &mock_client(server.uri()))
+        .await
+        .unwrap();
+    assert_eq!(
+        listed["items"],
+        json!([{ "id": "p1", "key": "review", "value": value }])
+    );
 }
 
 #[tokio::test]
