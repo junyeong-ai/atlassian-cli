@@ -470,7 +470,8 @@ pub async fn update_issue(
 }
 
 /// Put each issue under `epic_key` by setting its `parent`, the field Jira
-/// uses for the epic in company-managed and team-managed projects alike.
+/// uses for the epic in company-managed and team-managed projects alike. The
+/// agile epic endpoints do not work for team-managed ones.
 pub async fn assign_issues_to_epic(
     epic_key: &str,
     issues: &[String],

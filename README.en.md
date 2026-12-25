@@ -459,6 +459,7 @@ Judge success by the exit code, not by the presence of output: `--stream` writes
 |---|---|---|
 | 401 with `basic` or `scoped_token` | an expired token, a token that does not match the method, or a missing scope | read the `hint`; a token with scopes needs `scoped_token`, one without needs `basic` |
 | 401 `scope does not match` | the OAuth token lacks this command's scope | [add the scope](#oauth-20-3lo--recommended) and run `auth login` again |
+| 403 naming an IP allowlist | the site accepts only certain networks | connect through one of them; `HTTPS_PROXY` is honored |
 | 403 for API tokens | an administrator may have blocked API tokens | use a service account |
 | `Failed to resolve cloud_id` | `_edge/tenant_info` could not be read | set `cloud_id` |
 | `invalid_client` from a service account | the client ID or secret is wrong | correct it and check with `config validate` |

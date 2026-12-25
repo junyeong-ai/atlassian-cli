@@ -6,7 +6,7 @@ allowed-tools: Bash(atlassian-cli *)
 
 # atlassian-cli
 
-`atlassian-cli <command> --help` lists the arguments of the installed version. This file holds what the help does not say. Root options such as `--profile`, `--config` and `--pretty` go before the subcommand.
+`atlassian-cli <command> --help` lists the arguments of the installed version. This file holds what the help does not say. Root options such as `--profile`, `--config` and `--pretty` go before the subcommand; `config list` names the profiles.
 
 ## Before you write
 
@@ -15,7 +15,6 @@ allowed-tools: Bash(atlassian-cli *)
 - **`jira delete` is permanent**, and `--delete-subtasks` takes the subtasks with it. `confluence delete` moves the page to the trash.
 - **A write that returned 429 may already have been applied.** Check whether it took effect before sending it again.
 - `auth logout`, `self uninstall` and `self skill remove` are for the user to ask for: only a person at a browser can restore an OAuth session.
-- Do not print secrets or invent credentials or profile names. `config list` names the profiles.
 
 ## Bodies
 
@@ -36,7 +35,7 @@ EOF
 ## Jira
 
 ```bash
-atlassian-cli jira search "assignee = currentUser() AND statusCategory != Done" --format markdown --limit 20
+atlassian-cli jira search "assignee = currentUser() AND statusCategory != Done" --fields summary,status,duedate --limit 20
 atlassian-cli jira get PROJ-123 --fields '*all'                  # every field, custom ones included
 atlassian-cli jira create PROJ "Summary" Bug --format markdown --description - < report.md
 atlassian-cli jira create PROJ "Summary" Sub-task --parent PROJ-123
@@ -49,14 +48,12 @@ atlassian-cli jira get PROJ-123 --fields attachment              # the ids of it
 atlassian-cli jira attachment download 10001 ./screenshot.png
 ```
 
+- Name the fields a search needs: with the default ones an issue takes about 2 KB.
 - Ask the project what it accepts before `create`: `jira list types --project PROJ`, then `jira list fields --project PROJ --type Bug` for that type's required fields and allowed values. Without `--project`, `list types` can name types the project refuses.
-- `jira transition list KEY` gives the ids available now and the fields each one's screen requires.
+- Transition ids depend on the issue's status: take one from `jira transition list KEY`, with the fields its screen requires.
 - `jira list fields` maps custom field names to `customfield_NNNNN`.
 - `jira user search "Kim"` finds the `accountId` that user fields, JQL and CQL take, in both products. Without the *Browse users and groups* permission it returns an empty list, not an error.
-- `link remove` takes the pair in the order `link add` took it. Where it refuses to choose, use `--id` with an id from `link list`.
-- An issue's epic is its `parent`: `epic assign` and `epic unassign` edit issues one at a time, and a failure says how many were already edited.
-- `sprint list --project` resolves the board itself, and asks for `--board` when the project has several.
-- `watcher add` and `watcher remove` act on the signed-in user only.
+- An issue's epic is its `parent`, in JQL and `create` too.
 - From January 11, 2027, `WAS`, `CHANGED` and `updatedBy()` search one year of change history by default, and three at most where the site's admin allows it; older changes are not found.
 
 ## Confluence
@@ -77,11 +74,10 @@ atlassian-cli confluence attachment download att67890 ./report.xlsx
 
 - `body` is a string in the format asked for. `confluence get 12345 | jq -r .body > page.html` keeps a long page out of the conversation while you find the text an `edit` names, which has to match the storage format, entities such as `&rsquo;` included.
 - A search returns matches with an `excerpt`, not bodies; add `--format markdown` or `--expand body.storage`, or read the page.
-- `comment list` and `comment add` take the page id; `get`, `replies`, `update` and `delete` take the comment id. `get` and `replies` look among footer comments unless given `--location inline`, and the wrong family answers 404.
+- `comment get` and `comment replies` look among footer comments unless given `--location inline`, and the wrong family answers 404.
 - `comment list` returns one flat list of both families and every reply. `parentCommentId` and `depth` carry the threads, and inline entries carry `resolutionStatus`. Writes reach footer comments only.
-- `property set` takes strict JSON, so a string is `'"text"'`, and replaces the value the key holds.
-- `attachment upload` adds a version to a file of the same name; `--minor` suppresses the notification. Confluence often does not render inline SVG, so upload diagrams as PNG.
-- `children` returns folders, whiteboards and databases too; check each `type`.
+- `property set` replaces the whole value the key holds.
+- Confluence often does not render inline SVG, so upload diagrams as PNG.
 
 ## Output and errors
 
@@ -95,6 +91,7 @@ atlassian-cli confluence attachment download att67890 ./report.xlsx
 ## Authentication
 
 - A 401 can mean an expired credential, a token sent to the wrong host or a missing scope. Read the `hint`, and do not replace credentials because one endpoint refused them.
+- A 403 that names an IP allowlist is about the network, not the credential. The CLI goes through `HTTPS_PROXY` when it is set, so check that before asking the user.
 - `config validate` checks credentials against Jira, so a Confluence-only profile can fail it and still work. Check that one with `confluence space list`.
 - `auth login` waits for a person in a browser: ask the user to run it. On a machine without one they add `--no-browser`, and over SSH forward the callback port first with `ssh -L 8976:127.0.0.1:8976 <host>` (the profile's `redirect_port`, 8976 unless set).
 - `401 "scope does not match"` under OAuth: the user enables the scope on the app, adds it to the profile's `scopes` and runs `auth login` again; the existing token does not gain it. Agile commands, Confluence v2 reads and property or comment writes each need granular scopes, listed under Authentication in the [README](https://github.com/junyeong-ai/atlassian-cli#readme).

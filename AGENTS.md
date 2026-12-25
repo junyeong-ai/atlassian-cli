@@ -28,8 +28,7 @@ because a configured profile reaches a live workspace.
   `atlassian-cli-v{version}-{target}.tar.gz`, its `.sha256` sidecar, the
   binary's path inside the archive, the `atlassian-cli {version}` line
   `--version` prints, and `self skill install`. The tests hold these together
-  within one commit only. Removing the `gnu` archives in 0.16.0 left Linux
-  installations of 0.15.0 and earlier unable to update themselves.
+  within one commit only.
 - **A stored session.** Tokens are addressed by the keychain service name, the
   profile name and the layout of `credentials.json`. Change one and the old
   tokens stay where neither `auth logout` nor `self uninstall` finds them.
@@ -45,9 +44,13 @@ because a configured profile reaches a live workspace.
   keys, and other crates can use what `src/lib.rs` exports, `jira::api` and
   `confluence::api` included. Renaming or removing one is a breaking change: ask
   first.
-- A command's result is JSON on stdout: lists as `{"items": [...]}`, a creating
-  write as the new identifiers (plus `url` for an issue or page), any other
-  write as `{}`. Progress and diagnostics go to stderr.
+- A command's result is JSON on stdout: lists as `{"items": [...]}`, a write as
+  the identifiers Atlassian returned for what it wrote (plus `url` for a new
+  issue or page), or `{}` when it returned none. Progress and diagnostics go to
+  stderr.
+- The response filter trims what Atlassian says about a resource, never what a
+  user stored in it (an ADF document, a property value): a read that drops part
+  of that loses it on the next write.
 - `delete` destroys a resource and `remove` detaches an association. Deleting a
   whole resource requires `--yes`, checked in the command handler; removing part
   of one requires an unambiguous identifier.
@@ -59,16 +62,10 @@ because a configured profile reaches a live workspace.
 - Decide on status codes and documented fields, never on the wording of a server
   message, which Atlassian changes without notice.
 
-These look outdated and are not. Confluence search, label writes and attachment
-uploads stay on v1, because v2 has no equivalent. `/priority` stays although
-deprecated, because its replacement needs an admin scope. Epic membership edits
-the issue's `parent`, because the agile epic endpoints do not work for
-team-managed projects.
-
 ## Documents
 
-- Why an implementation is the way it is belongs in the doc comment beside it,
-  not in a guide.
+- Why an implementation is the way it is, a deprecated or v1 endpoint included,
+  belongs in the doc comment beside it, not in a guide.
 - `.claude/skills/jira-confluence/SKILL.md` is compiled into the binary, so it
   describes exactly the version it ships with. It holds what `--help` does not
   say, with what cannot be undone first: after a context compaction Claude Code

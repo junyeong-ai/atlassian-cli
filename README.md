@@ -459,6 +459,7 @@ request_timeout_ms = 30000
 |---|---|---|
 | `basic`이나 `scoped_token`에서 401 | 토큰 만료, 토큰 종류와 방식의 불일치, scope 부족 | `hint`를 확인. scope가 있는 토큰은 `scoped_token`, 없는 토큰은 `basic` |
 | 401 `scope does not match` | OAuth 토큰에 이 명령의 scope가 없음 | [scope를 추가](#oauth-20-3lo--권장)하고 `auth login`을 다시 실행 |
+| IP allowlist를 언급하는 403 | 사이트가 정해진 네트워크만 허용 | 허용된 네트워크로 접속. `HTTPS_PROXY`를 따름 |
 | API 토큰에서 403 | 관리자가 API 토큰을 막았을 수 있음 | 서비스 계정 사용 |
 | `Failed to resolve cloud_id` | `_edge/tenant_info`를 읽지 못함 | `cloud_id` 지정 |
 | 서비스 계정의 `invalid_client` | client ID나 secret이 틀림 | 값을 고치고 `config validate`로 확인 |

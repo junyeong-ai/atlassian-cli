@@ -321,6 +321,7 @@ pub async fn search_all(
     }
 }
 
+/// Request one page of a CQL search. v2 has no search endpoint, so this is v1's.
 async fn fetch_search_page(
     client: &ApiClient,
     cql: &str,
