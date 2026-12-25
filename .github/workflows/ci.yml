@@ -53,7 +53,10 @@ jobs:
             target: x86_64-unknown-linux-musl
           - os: ubuntu-26.04-arm
             target: aarch64-unknown-linux-musl
-          - os: macos-latest
+          # Intel, because arm64 runners are at times too scarce for a job to get
+          # one. Only the release triple depends on the CPU, and the release
+          # runs its arm64 binary on arm64.
+          - os: macos-26-intel
           - os: windows-latest
     env:
       TARGET: ${{ matrix.target }}
