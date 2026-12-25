@@ -223,40 +223,9 @@ fn reconcilable_files(dir: &Path) -> Result<Option<BTreeSet<OsString>>, DistErro
     Ok(Some(found))
 }
 
-/// The version the carried skill declares, read from its YAML frontmatter.
-pub fn carried_version() -> Option<&'static str> {
-    let (_, skill_md) = FILES.iter().find(|(relative, _)| *relative == "SKILL.md")?;
-    let mut lines = skill_md.lines();
-    if lines.next()?.trim() != "---" {
-        return None;
-    }
-    for line in lines {
-        let line = line.trim();
-        if line == "---" {
-            return None;
-        }
-        if let Some(version) = line.strip_prefix("version:") {
-            return Some(version.trim()).filter(|v| !v.is_empty());
-        }
-    }
-    None
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// The one mechanism that keeps the skill and the binary from drifting at
-    /// release time. A skill declaring another version makes every report about
-    /// the installation read against the wrong thing.
-    #[test]
-    fn the_carried_skill_declares_this_binarys_version() {
-        assert_eq!(
-            carried_version(),
-            Some(env!("CARGO_PKG_VERSION")),
-            "SKILL.md's `version:` drifted from Cargo.toml — bump both together"
-        );
-    }
 
     /// The readmes name the version in three places a reader acts on: the
     /// badge, the pinned-install example, and the footer. Each was corrected by

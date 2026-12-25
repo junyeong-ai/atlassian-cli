@@ -6,7 +6,6 @@ use std::path::PathBuf;
 pub(crate) enum JiraFormat {
     /// Atlassian Document Format JSON, as Jira stores it; writes also take plain text
     #[default]
-    #[value(alias = "html")]
     Adf,
     /// Markdown, converted to and from ADF
     Markdown,
@@ -17,7 +16,6 @@ pub(crate) enum JiraFormat {
 pub(crate) enum ConfluenceFormat {
     /// Storage format, the XHTML Confluence stores
     #[default]
-    #[value(alias = "html")]
     Storage,
     /// Markdown, converted to and from storage format
     Markdown,

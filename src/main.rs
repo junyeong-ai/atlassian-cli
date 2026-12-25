@@ -174,7 +174,6 @@ fn skill_report(dir: &std::path::Path) -> serde_json::Value {
         "name": skill::SKILL_NAME,
         "path": display_path(dir),
         "state": skill::state(dir).as_str(),
-        "version": skill::carried_version(),
     })
 }
 
@@ -344,7 +343,6 @@ fn self_skill_install(
         "name": skill::SKILL_NAME,
         "path": display_path(&dir),
         "state": skill::state(&dir).as_str(),
-        "version": skill::carried_version(),
         "written": outcome.written,
         "pruned": outcome.pruned,
     }))
@@ -1138,39 +1136,6 @@ mod tests {
         .context("Failed to build the client");
         let (code, payload) = render_error(&error);
         assert_eq!(code, 3, "{payload}");
-    }
-
-    /// Scripts written against `--format html` keep working; the value it
-    /// selected was always each product's stored representation.
-    #[test]
-    fn format_html_selects_the_stored_representation() {
-        let jira = Cli::try_parse_from(["atlassian-cli", "jira", "get", "A-1", "--format", "html"]);
-        assert!(matches!(
-            jira.unwrap().command,
-            Command::Jira(JiraCommand {
-                subcommand: JiraSubcommand::Get {
-                    format: JiraFormat::Adf,
-                    ..
-                }
-            })
-        ));
-        let confluence = Cli::try_parse_from([
-            "atlassian-cli",
-            "confluence",
-            "get",
-            "1",
-            "--format",
-            "html",
-        ]);
-        assert!(matches!(
-            confluence.unwrap().command,
-            Command::Confluence(ConfluenceCommand {
-                subcommand: ConfluenceSubcommand::Get {
-                    format: ConfluenceFormat::Storage,
-                    ..
-                }
-            })
-        ));
     }
 
     /// A Markdown list is a body that starts with `-`. It parses as the body on
