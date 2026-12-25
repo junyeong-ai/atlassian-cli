@@ -242,7 +242,7 @@ flowchart TD
 | `basic` | 토큰 소유자 | `{domain}` | `email`, `token`, `domain` |
 
 - 방식은 추측하지 않으므로 `method`를 반드시 지정합니다.
-- `scoped_token`과 `basic`은 서로의 토큰을 받지 않습니다. 이 두 방식의 401에는 확인할 원인을 알려 주는 `hint`가 붙습니다.
+- scope가 있는 토큰은 `scoped_token`에서만 동작합니다. `basic`과 `scoped_token`의 401에는 확인할 원인을 알려 주는 `hint`가 붙습니다.
 - API 토큰은 [Atlassian 계정](https://id.atlassian.com/manage-profile/security/api-tokens)에서 만들며 [최대 1년 뒤 만료됩니다](https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/). Atlassian은 scope가 있는 토큰을 권장합니다.
 
 ### OAuth 2.0 (3LO) — 권장
@@ -457,7 +457,7 @@ request_timeout_ms = 30000
 
 | 증상 | 원인 | 해결 |
 |---|---|---|
-| `basic`이나 `scoped_token`에서 401 | 토큰 만료, 토큰 종류와 방식의 불일치, scope 부족 | `hint`를 확인. scope가 있는 토큰은 `scoped_token`, 없는 토큰은 `basic` |
+| `basic`이나 `scoped_token`에서 401 | 토큰 만료, scope가 있는 토큰을 `basic`으로 사용, scope 부족 | `hint`를 확인. scope가 있는 토큰은 `scoped_token`으로 사용 |
 | 401 `scope does not match` | OAuth 토큰에 이 명령의 scope가 없음 | [scope를 추가](#oauth-20-3lo--권장)하고 `auth login`을 다시 실행 |
 | IP allowlist를 언급하는 403 | 사이트가 정해진 네트워크만 허용 | 허용된 네트워크로 접속. `HTTPS_PROXY`를 따름 |
 | API 토큰에서 403 | 관리자가 API 토큰을 막았을 수 있음 | 서비스 계정 사용 |

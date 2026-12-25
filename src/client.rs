@@ -445,9 +445,9 @@ impl ApiClient {
     }
 
     /// Remediation hint for failures whose cause the server response does not
-    /// explain. An API token rejected for the wrong host produces a bare 401
-    /// naming neither the token shape nor the host, and each of the two
-    /// token-based methods accepts exactly the shape the other refuses.
+    /// explain. A token with scopes at the site host, and one whose scopes do
+    /// not cover the endpoint at the gateway, both produce a bare 401 that
+    /// reads like an expired token.
     fn error_hint(&self, status: StatusCode) -> Option<&'static str> {
         if status != StatusCode::UNAUTHORIZED {
             return None;
@@ -459,10 +459,9 @@ impl ApiClient {
                  scopes needs method = \"scoped_token\"",
             ),
             AuthMethod::ScopedToken => Some(
-                "the token was rejected — the gateway answers 401 for an expired token, for a \
-                 classic (unscoped) one (which needs method = \"basic\"), and for a token whose \
-                 scopes do not cover this endpoint; a token missing only a scope still works \
-                 elsewhere, so check its scopes before replacing it",
+                "the token was rejected — the gateway answers 401 for an expired or invalid \
+                 token and for one whose scopes do not cover this endpoint; a token missing only \
+                 a scope still works elsewhere, so check its scopes before replacing it",
             ),
             AuthMethod::ServiceAccount | AuthMethod::OAuth => None,
         }
@@ -900,8 +899,8 @@ mod tests {
         assert!(hint.contains("scoped_token"));
     }
 
-    /// Each token method's 401 hint must point at the other one, and the
-    /// methods that carry no token must not claim a token problem.
+    /// A token method's 401 hint names what its host refuses, and the methods
+    /// that carry no token must not claim a token problem.
     #[tokio::test]
     async fn execute_hints_per_method_on_401() {
         use crate::test_utils::mock_client_with_method;

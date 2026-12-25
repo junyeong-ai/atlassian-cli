@@ -25,9 +25,8 @@ struct TenantInfo {
 /// The gateway is the only host that honours an API token carrying scopes;
 /// at the site host such a token is not merely rejected but ignored, which
 /// surfaces as an anonymous 401 rather than anything naming the real cause.
-/// The converse also holds — a classic (unscoped) token is rejected here —
-/// so the two token shapes are distinct methods rather than one method with
-/// a routing switch.
+/// The method therefore names the host outright, rather than `basic` trying
+/// one and then the other.
 pub struct ScopedTokenStrategy {
     cloud_id: String,
     email: String,

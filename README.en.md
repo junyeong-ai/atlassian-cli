@@ -242,7 +242,7 @@ flowchart TD
 | `basic` | the token's owner | `{domain}` | `email`, `token`, `domain` |
 
 - The method is never inferred, so always set `method`.
-- `scoped_token` and `basic` do not accept each other's tokens. A 401 under either carries a `hint` naming the causes to check.
+- A token with scopes works only with `scoped_token`. A 401 under `basic` or `scoped_token` carries a `hint` naming the causes to check.
 - Create API tokens in your [Atlassian account](https://id.atlassian.com/manage-profile/security/api-tokens); they [expire within a year](https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/). Atlassian recommends tokens with scopes.
 
 ### OAuth 2.0 (3LO) — recommended
@@ -457,7 +457,7 @@ Judge success by the exit code, not by the presence of output: `--stream` writes
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| 401 with `basic` or `scoped_token` | an expired token, a token that does not match the method, or a missing scope | read the `hint`; a token with scopes needs `scoped_token`, one without needs `basic` |
+| 401 with `basic` or `scoped_token` | an expired token, a token with scopes under `basic`, or a missing scope | read the `hint`; a token with scopes needs `scoped_token` |
 | 401 `scope does not match` | the OAuth token lacks this command's scope | [add the scope](#oauth-20-3lo--recommended) and run `auth login` again |
 | 403 naming an IP allowlist | the site accepts only certain networks | connect through one of them; `HTTPS_PROXY` is honored |
 | 403 for API tokens | an administrator may have blocked API tokens | use a service account |
