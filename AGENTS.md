@@ -35,9 +35,9 @@ because a configured profile reaches a live workspace.
   tokens stay where neither `auth logout` nor `self uninstall` finds them.
 - **A leaked credential.** A type that holds a secret uses `SecretString` or a
   redacting `Debug`, and the secret stays out of serialization, errors and logs.
-  Request hosts come only from `AuthStrategy::build_url`: an entry point taking
-  an absolute URL from a caller or a response would send a reusable credential
-  to whatever host it names.
+  A request that carries a credential gets its host only from
+  `AuthStrategy::build_url`: an entry point taking an absolute URL from a caller
+  or a response would send a reusable credential to whatever host it names.
 
 ## Contracts
 

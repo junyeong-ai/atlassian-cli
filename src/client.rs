@@ -303,7 +303,8 @@ impl ApiClient {
     ) -> Result<reqwest::Response> {
         let request = request.build()?;
         let idempotent = request.method().is_idempotent();
-        self.send(operation, request, idempotent).await
+        self.send(operation, request, idempotent, StatusCode::is_success)
+            .await
     }
 
     /// [`execute`](Self::execute) for a POST that is safe to repeat after a
@@ -314,7 +315,53 @@ impl ApiClient {
         operation: &str,
         request: reqwest::RequestBuilder,
     ) -> Result<reqwest::Response> {
-        self.send(operation, request.build()?, true).await
+        self.send(operation, request.build()?, true, StatusCode::is_success)
+            .await
+    }
+
+    /// [`execute`](Self::execute) for a file's content, which Confluence serves
+    /// by redirecting to its media host. That address is signed, so it is
+    /// requested without this client's credential: the host is one a response
+    /// named, and the credential would be reusable there.
+    pub async fn execute_download(
+        &self,
+        operation: &str,
+        request: reqwest::RequestBuilder,
+    ) -> Result<reqwest::Response> {
+        let answer = self
+            .send(operation, request.build()?, true, |status| {
+                status.is_success() || status.is_redirection()
+            })
+            .await?;
+        if answer.status().is_success() {
+            return Ok(answer);
+        }
+        let address = answer
+            .headers()
+            .get(reqwest::header::LOCATION)
+            .and_then(|location| location.to_str().ok())
+            .and_then(|location| answer.url().join(location).ok())
+            .ok_or_else(|| anyhow::anyhow!("Failed to {operation}: the redirect had no address"))?;
+        // The address holds its signature, so no error may carry it.
+        let content = self
+            .http
+            .get(address)
+            .send()
+            .await
+            .map_err(reqwest::Error::without_url)?;
+        let status = content.status();
+        if status.is_success() {
+            return Ok(content);
+        }
+        Err(ApiError {
+            operation: operation.to_string(),
+            status,
+            body: content.text().await.unwrap_or_default(),
+            hint: None,
+            retry_after: None,
+            rate_limit_reason: None,
+        }
+        .into())
     }
 
     async fn send(
@@ -322,6 +369,7 @@ impl ApiClient {
         operation: &str,
         mut request: reqwest::Request,
         idempotent: bool,
+        accepts: fn(&StatusCode) -> bool,
     ) -> Result<reqwest::Response> {
         let mut attempt: u32 = 0;
         loop {
@@ -333,7 +381,7 @@ impl ApiClient {
             let replayable = retry.is_some();
             let response = self.http.execute(request).await?;
             let status = response.status();
-            if status.is_success() {
+            if accepts(&status) {
                 return Ok(response);
             }
             let rate_limited = status == StatusCode::TOO_MANY_REQUESTS;

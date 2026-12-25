@@ -1,6 +1,7 @@
 use crate::cli::{
-    BoardAction, CommentAction, EpicAction, JiraCommand, JiraFormat, JiraSubcommand, LinkAction,
-    ListAction, SprintAction, TransitionAction, UserAction, WatcherAction, WorklogAction,
+    AttachmentAction, BoardAction, CommentAction, EpicAction, JiraCommand, JiraFormat,
+    JiraSubcommand, LinkAction, ListAction, SprintAction, TransitionAction, UserAction,
+    WatcherAction, WorklogAction,
 };
 use crate::commands::read_body;
 use anyhow::Result;
@@ -285,6 +286,12 @@ pub(crate) async fn run(cmd: JiraCommand, client: &atlassian_cli::ApiClient) -> 
             EpicAction::Unassign { issues } => {
                 jira::unassign_issues_from_epic(&issues, client).await
             }
+        },
+        JiraSubcommand::Attachment { action } => match action {
+            AttachmentAction::Download {
+                attachment_id,
+                file,
+            } => jira::download_attachment(&attachment_id, &file, client).await,
         },
     }
 }

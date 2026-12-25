@@ -81,6 +81,7 @@ Commands:
   board       List agile boards for a project
   sprint      List sprints, or move issues between a sprint and the backlog
   epic        Assign issues to an epic, or remove them from their epics
+  attachment  Download a file attached to an issue
   help        Print this message or the help of the given subcommand(s)
 
 Options:
@@ -991,6 +992,41 @@ Options:
           Print help
 ```
 
+## `atlassian-cli jira attachment`
+
+```text
+Download a file attached to an issue
+
+Usage: atlassian-cli jira attachment <COMMAND>
+
+Commands:
+  download  Save an attachment's content to a local file
+  help      Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help
+          Print help
+```
+
+## `atlassian-cli jira attachment download`
+
+```text
+Save an attachment's content to a local file
+
+Usage: atlassian-cli jira attachment download <ATTACHMENT_ID> <FILE>
+
+Arguments:
+  <ATTACHMENT_ID>
+          Attachment id, as `jira get <KEY> --fields attachment` lists it
+
+  <FILE>
+          Path to write, replacing a file already there
+
+Options:
+  -h, --help
+          Print help
+```
+
 ## `atlassian-cli confluence`
 
 ```text
@@ -1009,7 +1045,7 @@ Commands:
   label       List, add, or remove labels on a page
   property    List, set, or delete content properties (structured JSON metadata) on a page
   space       List spaces, or fetch a single space by key
-  attachment  List attachments on a page, or upload a file
+  attachment  List attachments on a page, or download or upload a file
   delete      Move a page to the trash (recoverable — requires --yes)
   help        Print this message or the help of the given subcommand(s)
 
@@ -1577,14 +1613,15 @@ Options:
 ## `atlassian-cli confluence attachment`
 
 ```text
-List attachments on a page, or upload a file
+List attachments on a page, or download or upload a file
 
 Usage: atlassian-cli confluence attachment <COMMAND>
 
 Commands:
-  list    List attachments on a page
-  upload  Upload a local file as an attachment (creates, or versions by filename)
-  help    Print this message or the help of the given subcommand(s)
+  list      List attachments on a page
+  download  Save an attachment's content to a local file
+  upload    Upload a local file as an attachment (creates, or versions by filename)
+  help      Print this message or the help of the given subcommand(s)
 
 Options:
   -h, --help
@@ -1601,6 +1638,25 @@ Usage: atlassian-cli confluence attachment list <PAGE_ID>
 Arguments:
   <PAGE_ID>
 
+
+Options:
+  -h, --help
+          Print help
+```
+
+## `atlassian-cli confluence attachment download`
+
+```text
+Save an attachment's content to a local file
+
+Usage: atlassian-cli confluence attachment download <ATTACHMENT_ID> <FILE>
+
+Arguments:
+  <ATTACHMENT_ID>
+          Attachment id, as `attachment list` or a search reports it
+
+  <FILE>
+          Path to write, replacing a file already there
 
 Options:
   -h, --help

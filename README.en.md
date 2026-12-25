@@ -53,7 +53,7 @@ atlassian-cli jira search "assignee = currentUser()" --limit 5
 
 | Command | Works on |
 |---|---|
-| `jira` | issues, comments, transitions, links, worklogs, watchers, boards, sprints, epics, users |
+| `jira` | issues, comments, transitions, links, worklogs, watchers, boards, sprints, epics, users, attachments |
 | `confluence` | pages, comments, labels, properties, spaces, attachments |
 | `config` | creating, inspecting and validating configuration |
 | `auth` | OAuth sign-in, sign-out, session status and refresh |
@@ -70,6 +70,8 @@ atlassian-cli jira get PROJ-123 --format markdown
 atlassian-cli jira search "assignee = currentUser() AND statusCategory != Done" --format markdown --limit 20
 atlassian-cli jira search "project = PROJ" --all --stream > issues.jsonl
 atlassian-cli jira comment list PROJ-123 --format markdown
+atlassian-cli jira get PROJ-123 --fields attachment    # attachment ids
+atlassian-cli jira attachment download 10001 ./screenshot.png
 
 # Write (`-` reads the body from standard input)
 atlassian-cli jira create PROJ "Login fails on Safari" Bug --format markdown --description - < report.md
@@ -97,6 +99,8 @@ atlassian-cli confluence search "space = TEAM AND type = page" --format markdown
 atlassian-cli confluence get 123456 --format markdown
 atlassian-cli confluence children 123456               # pages, folders, whiteboards, databases, embeds
 atlassian-cli confluence comment list 123456 --format markdown
+atlassian-cli confluence attachment list 123456
+atlassian-cli confluence attachment download att67890 ./report.xlsx
 
 # Write
 atlassian-cli confluence create TEAM "Design notes" - --format markdown --parent 123456 < notes.md
@@ -297,9 +301,10 @@ flowchart TD
 | `label add`, `label remove` | `write:confluence-content` |
 | `property set`, `property delete` | `read:page:confluence`, `write:page:confluence` |
 | `attachment list` | `read:attachment:confluence` |
+| `attachment download` | `read:attachment:confluence`, `readonly:content.attachment:confluence` |
 | `attachment upload` | `write:confluence-file` |
 
-Atlassian lists each API's scopes in its [Jira Software](https://developer.atlassian.com/cloud/jira/software/rest/), [Confluence v2](https://developer.atlassian.com/cloud/confluence/rest/v2/intro/) and [Confluence v1](https://developer.atlassian.com/cloud/confluence/rest/v1/intro/) references. `search`, `label add`, `label remove` and `attachment upload` use v1.
+Atlassian lists each API's scopes in its [Jira Software](https://developer.atlassian.com/cloud/jira/software/rest/), [Confluence v2](https://developer.atlassian.com/cloud/confluence/rest/v2/intro/) and [Confluence v1](https://developer.atlassian.com/cloud/confluence/rest/v1/intro/) references. `search`, `label add`, `label remove`, `attachment upload` and part of `attachment download` use v1.
 
 </details>
 

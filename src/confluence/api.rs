@@ -18,8 +18,8 @@ pub use pages::{
 };
 mod content;
 pub use content::{
-    add_label, delete_property, get_attachments, get_labels, get_properties, remove_label,
-    set_property, upload_attachment,
+    add_label, delete_property, download_attachment, get_attachments, get_labels, get_properties,
+    remove_label, set_property, upload_attachment,
 };
 mod spaces;
 pub use spaces::{get_space, get_spaces, resolve_space_id};
@@ -101,20 +101,20 @@ impl CursorTrail {
     }
 }
 
-/// Join a v1 search `_links` envelope into the link of its next page.
+/// Join a link to a v1 endpoint with the `_links.base` it is relative to.
 ///
-/// The two API generations disagree on what `next` is relative to. v1 states it
-/// against `_links.base`, whose path carries the `/wiki` prefix the request
-/// needs (`base` = `…/wiki`, `next` = `/rest/api/search?…`); v2 states it from
-/// the site root (`/wiki/api/v2/…`), already complete. Only v1 joins, and only
-/// when `next` is rooted — an absolute `next` is its own answer.
+/// The two API generations disagree on what a link is relative to. One to v1 is
+/// stated against `_links.base`, whose path carries the `/wiki` prefix the
+/// request needs (`base` = `…/wiki`, link = `/rest/api/search?…`); one to v2 is
+/// stated from the site root (`/wiki/api/v2/…`), already complete. Only v1
+/// joins, and only when the link is rooted — an absolute one is its own answer.
 ///
 /// The result is a link, not a path: `link_path` still reduces it, so a `base`
 /// naming a foreign host contributes nothing but its path.
-fn v1_next_link(links: &Value, next: &str) -> String {
+fn v1_link(links: &Value, link: &str) -> String {
     match links["base"].as_str() {
-        Some(base) if next.starts_with('/') => format!("{base}{next}"),
-        _ => next.to_string(),
+        Some(base) if link.starts_with('/') => format!("{base}{link}"),
+        _ => link.to_string(),
     }
 }
 
@@ -191,8 +191,7 @@ fn search_cursor(data: &Value) -> Result<Option<String>> {
     };
     // Parsed only to read its query: a rooted link needs a base to parse
     // against, and an absolute one replaces it.
-    let link =
-        reqwest::Url::parse("https://confluence.invalid/")?.join(&v1_next_link(links, next))?;
+    let link = reqwest::Url::parse("https://confluence.invalid/")?.join(&v1_link(links, next))?;
     let cursor = link
         .query_pairs()
         .find(|(name, _)| name == "cursor")
@@ -286,7 +285,7 @@ pub async fn search_all(
             anyhow::bail!("search succeeded but its '_links.next' was not a string: {next}");
         };
 
-        next_url = Some(trail.step("search", &v1_next_link(&data["_links"], link))?);
+        next_url = Some(trail.step("search", &v1_link(&data["_links"], link))?);
 
         sleep(Duration::from_millis(
             client.config().performance.rate_limit_delay_ms,

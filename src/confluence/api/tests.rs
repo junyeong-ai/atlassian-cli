@@ -1,7 +1,8 @@
 use super::*;
 use crate::test_utils::{create_test_config_with_filters, mock_client};
 use wiremock::matchers::{
-    body_json, body_string_contains, header, method, path, query_param, query_param_is_missing,
+    body_json, body_string_contains, header, header_exists, method, path, query_param,
+    query_param_is_missing,
 };
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -311,7 +312,7 @@ fn test_apply_space_filter_whitespace_only_cql_collapses_to_bare_filter() {
 
 /// v1 pagination resolved end to end: join `_links`, then reduce.
 fn v1_resolved(base: Value, next: &str) -> Option<String> {
-    link_path(&v1_next_link(&base, next)).map(str::to_owned)
+    link_path(&v1_link(&base, next)).map(str::to_owned)
 }
 
 #[test]
@@ -1072,6 +1073,59 @@ async fn integ_get_attachments_returns_items_envelope() {
     let client = mock_client(server.uri());
     let result = get_attachments("123", &client).await.unwrap();
     assert_eq!(result["items"][0]["title"], "spec.pdf");
+}
+
+/// The media host is one a response named, so the credential stays behind.
+#[tokio::test]
+async fn integ_a_download_is_redirected_without_the_credential() {
+    let site = MockServer::start().await;
+    let media = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/wiki/api/v2/attachments/att7"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "att7",
+            "downloadLink": "/rest/api/content/5/child/attachment/att7/download",
+            "_links": { "base": "https://example.atlassian.net/wiki" }
+        })))
+        .mount(&site)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(
+            "/wiki/rest/api/content/5/child/attachment/att7/download",
+        ))
+        .and(header_exists("Authorization"))
+        .respond_with(
+            ResponseTemplate::new(302)
+                .insert_header("Location", format!("{}/file/7?token=signed", media.uri())),
+        )
+        .mount(&site)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/file/7"))
+        .and(query_param("token", "signed"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(b"\x89PNG"))
+        .up_to_n_times(1)
+        .mount(&media)
+        .await;
+
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("diagram.png");
+    let client = mock_client(site.uri());
+    let saved = download_attachment("att7", &file, &client).await.unwrap();
+    assert_eq!(saved, json!({ "path": file.to_str().unwrap(), "size": 4 }));
+    assert_eq!(std::fs::read(&file).unwrap(), b"\x89PNG");
+
+    // The address no longer answers: what was saved stays, and the error does
+    // not repeat the signature.
+    let error = download_attachment("att7", &file, &client)
+        .await
+        .unwrap_err();
+    assert!(!format!("{error:#}").contains("signed"), "{error:#}");
+    assert_eq!(std::fs::read(&file).unwrap(), b"\x89PNG");
+
+    for request in media.received_requests().await.unwrap() {
+        assert!(!request.headers.contains_key("Authorization"));
+    }
 }
 
 #[tokio::test]

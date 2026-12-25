@@ -1,10 +1,11 @@
-use super::{fetch_all_v2_results, v2_list_envelope};
+use super::{fetch_all_v2_results, link_path, v1_link, v2_list_envelope};
 use crate::client::{ApiClient, Service};
 use crate::filter;
-use crate::http_utils::{content_type_for_filename, encode_path_segment};
+use crate::http_utils::{content_type_for_filename, encode_path_segment, save_body};
 use crate::response::require_field;
 use anyhow::Result;
 use serde_json::{Value, json};
+use std::path::Path;
 
 /// List the labels on a page (v2).
 pub async fn get_labels(page_id: &str, client: &ApiClient) -> Result<Value> {
@@ -204,6 +205,43 @@ pub async fn get_attachments(page_id: &str, client: &ApiClient) -> Result<Value>
     );
     let items = fetch_all_v2_results(client, "get attachments", &path, &[]).await?;
     Ok(v2_list_envelope(items, client))
+}
+
+/// Download an attachment's content to `file`. v2 names the v1 endpoint that
+/// serves it, whichever kind of content holds the attachment.
+///
+/// Under OAuth this needs `read:attachment:confluence` and
+/// `readonly:content.attachment:confluence`.
+pub async fn download_attachment(
+    attachment_id: &str,
+    file: &Path,
+    client: &ApiClient,
+) -> Result<Value> {
+    let url = format!(
+        "/wiki/api/v2/attachments/{}",
+        encode_path_segment(attachment_id)
+    );
+    let request = client
+        .get(Service::Confluence, &url)
+        .await?
+        .header("Accept", "application/json");
+    let response = client.execute("look up attachment", request).await?;
+    let data: Value = response.json().await?;
+    let link = match require_field(&data, "/downloadLink", "look up attachment")? {
+        Value::String(link) => v1_link(&data["_links"], &link),
+        other => anyhow::bail!(
+            "look up attachment succeeded but its 'downloadLink' was not a string: {other}"
+        ),
+    };
+    let path = link_path(&link).ok_or_else(|| {
+        anyhow::anyhow!("look up attachment succeeded but its 'downloadLink' had no path: {link}")
+    })?;
+
+    let request = client.get(Service::Confluence, path).await?;
+    let response = client
+        .execute_download("download attachment", request)
+        .await?;
+    save_body(response, file).await
 }
 
 /// Upload a local file as an attachment on a page. v2 exposes no

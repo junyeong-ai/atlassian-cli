@@ -3037,3 +3037,25 @@ async fn integ_search_users_sends_the_query_as_one_value_and_lists_the_matches()
         }] })
     );
 }
+
+/// Jira is asked for the content itself, so the download stays on the host the
+/// credential belongs to.
+#[tokio::test]
+async fn integ_a_download_asks_jira_not_to_redirect() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/rest/api/3/attachment/content/304051"))
+        .and(query_param("redirect", "false"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(b"log"))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("app.log");
+    let saved = download_attachment("304051", &file, &mock_client(server.uri()))
+        .await
+        .unwrap();
+    assert_eq!(saved["size"], 3);
+    assert_eq!(std::fs::read(&file).unwrap(), b"log");
+}

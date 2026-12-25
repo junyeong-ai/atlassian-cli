@@ -20,6 +20,8 @@ mod links;
 pub use links::{add_link, get_link_types, get_links, remove_link, remove_link_by_id};
 mod worklogs;
 pub use worklogs::{add_worklog, delete_worklog, get_worklogs, update_worklog};
+mod attachments;
+pub use attachments::download_attachment;
 mod agile;
 pub use agile::{
     get_boards, get_sprints, move_issues_to_backlog, move_issues_to_sprint, resolve_board_id,

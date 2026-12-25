@@ -46,6 +46,8 @@ atlassian-cli jira update PROJ-123 '{"summary":"New title","assignee":{"accountI
 atlassian-cli jira transition apply PROJ-123 31 --fields '{"resolution":{"name":"Fixed"}}' --comment "Fixed in **1.2**" --format markdown
 atlassian-cli jira link add PROJ-1 PROJ-2 --type Blocks          # PROJ-1 blocks PROJ-2
 atlassian-cli jira worklog add PROJ-123 "2h 30m" --started 2026-08-22T09:30:00.000+0900
+atlassian-cli jira get PROJ-123 --fields attachment              # the ids of its files
+atlassian-cli jira attachment download 10001 ./screenshot.png
 ```
 
 - Ask the project what it accepts before `create`: `jira list types --project PROJ`, then `jira list fields --project PROJ --type Bug` for that type's required fields and allowed values. Without `--project`, `list types` can name types the project refuses.
@@ -71,6 +73,7 @@ atlassian-cli confluence update 12345 "Title" - --base-version 7 --format markdo
 atlassian-cli confluence comment add 12345 "Looks **good**" --reply-to 67890 --format markdown
 atlassian-cli confluence property set 12345 review '{"status":"done"}'
 atlassian-cli confluence attachment upload 12345 ./diagram.png --minor
+atlassian-cli confluence attachment download att67890 ./report.xlsx
 ```
 
 - `body` is a string in the format asked for. `confluence get 12345 | jq -r .body > page.html` keeps a long page out of the conversation while you find the text an `edit` names, which has to match the storage format, entities such as `&rsquo;` included.

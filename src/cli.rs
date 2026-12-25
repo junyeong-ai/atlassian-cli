@@ -288,6 +288,22 @@ pub(crate) enum JiraSubcommand {
         #[command(subcommand)]
         action: EpicAction,
     },
+    /// Download a file attached to an issue
+    Attachment {
+        #[command(subcommand)]
+        action: AttachmentAction,
+    },
+}
+
+#[derive(Subcommand)]
+pub(crate) enum AttachmentAction {
+    /// Save an attachment's content to a local file
+    Download {
+        /// Attachment id, as `jira get <KEY> --fields attachment` lists it
+        attachment_id: String,
+        /// Path to write, replacing a file already there
+        file: PathBuf,
+    },
 }
 
 #[derive(Subcommand)]
@@ -648,7 +664,7 @@ pub(crate) enum ConfluenceSubcommand {
         #[command(subcommand)]
         action: ConfluenceSpaceAction,
     },
-    /// List attachments on a page, or upload a file
+    /// List attachments on a page, or download or upload a file
     Attachment {
         #[command(subcommand)]
         action: ConfluenceAttachmentAction,
@@ -790,6 +806,13 @@ pub(crate) enum ConfluenceSpaceAction {
 pub(crate) enum ConfluenceAttachmentAction {
     /// List attachments on a page
     List { page_id: String },
+    /// Save an attachment's content to a local file
+    Download {
+        /// Attachment id, as `attachment list` or a search reports it
+        attachment_id: String,
+        /// Path to write, replacing a file already there
+        file: PathBuf,
+    },
     /// Upload a local file as an attachment (creates, or versions by filename)
     Upload {
         page_id: String,

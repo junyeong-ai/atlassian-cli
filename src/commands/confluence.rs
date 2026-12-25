@@ -195,6 +195,10 @@ pub(crate) async fn run(
             ConfluenceAttachmentAction::List { page_id } => {
                 confluence::get_attachments(&page_id, client).await
             }
+            ConfluenceAttachmentAction::Download {
+                attachment_id,
+                file,
+            } => confluence::download_attachment(&attachment_id, &file, client).await,
             ConfluenceAttachmentAction::Upload {
                 page_id,
                 file,

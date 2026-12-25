@@ -1,6 +1,10 @@
 //! Cross-cutting HTTP helpers shared by the Jira and Confluence API layers.
 
+use anyhow::{Context, Result};
 use percent_encoding::{AsciiSet, CONTROLS, utf8_percent_encode};
+use serde_json::{Value, json};
+use std::io::Write;
+use std::path::Path;
 
 /// Complement of RFC 3986 `pchar` (`unreserved / pct-encoded / sub-delims /
 /// ":" / "@"`) — every byte we must percent-encode when interpolating user
@@ -44,6 +48,30 @@ pub(crate) const PATH_SEGMENT: &AsciiSet = &CONTROLS
 /// `config::validate_cloud_id` has already narrowed it to `[A-Za-z0-9-]`.
 pub(crate) fn encode_path_segment(segment: &str) -> String {
     utf8_percent_encode(segment, PATH_SEGMENT).to_string()
+}
+
+/// Write a response's body to `file`, replacing what is there, and report the
+/// path and the size. The file appears whole or not at all, so a transfer that
+/// breaks off leaves nothing that reads as the attachment.
+pub(crate) async fn save_body(mut response: reqwest::Response, file: &Path) -> Result<Value> {
+    let directory = file
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let failed = || format!("Failed to write '{}'", file.display());
+    let mut partial = tempfile::NamedTempFile::new_in(directory).with_context(failed)?;
+    let mut size = 0;
+    // Without the address: one a download was redirected to is signed.
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(reqwest::Error::without_url)?
+    {
+        partial.write_all(&chunk).with_context(failed)?;
+        size += chunk.len();
+    }
+    partial.persist(file).with_context(failed)?;
+    Ok(json!({ "path": file.display().to_string(), "size": size }))
 }
 
 /// Map a filename extension to a Content-Type for multipart uploads.

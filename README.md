@@ -53,7 +53,7 @@ atlassian-cli jira search "assignee = currentUser()" --limit 5
 
 | 명령 | 다루는 대상 |
 |---|---|
-| `jira` | 이슈, 댓글, 상태 전이, 링크, 작업 시간, 와처, 보드, 스프린트, 에픽, 사용자 |
+| `jira` | 이슈, 댓글, 상태 전이, 링크, 작업 시간, 와처, 보드, 스프린트, 에픽, 사용자, 첨부 파일 |
 | `confluence` | 페이지, 댓글, 레이블, 속성, 스페이스, 첨부 파일 |
 | `config` | 설정 파일 생성, 조회, 검증 |
 | `auth` | OAuth 로그인, 로그아웃, 세션 상태와 갱신 |
@@ -70,6 +70,8 @@ atlassian-cli jira get PROJ-123 --format markdown
 atlassian-cli jira search "assignee = currentUser() AND statusCategory != Done" --format markdown --limit 20
 atlassian-cli jira search "project = PROJ" --all --stream > issues.jsonl
 atlassian-cli jira comment list PROJ-123 --format markdown
+atlassian-cli jira get PROJ-123 --fields attachment    # 첨부 파일 ID
+atlassian-cli jira attachment download 10001 ./screenshot.png
 
 # 쓰기 (`-`는 본문을 표준 입력에서 읽습니다)
 atlassian-cli jira create PROJ "Safari에서 로그인 실패" Bug --format markdown --description - < report.md
@@ -97,6 +99,8 @@ atlassian-cli confluence search "space = TEAM AND type = page" --format markdown
 atlassian-cli confluence get 123456 --format markdown
 atlassian-cli confluence children 123456               # 페이지·폴더·화이트보드·데이터베이스·임베드
 atlassian-cli confluence comment list 123456 --format markdown
+atlassian-cli confluence attachment list 123456
+atlassian-cli confluence attachment download att67890 ./report.xlsx
 
 # 쓰기
 atlassian-cli confluence create TEAM "설계 노트" - --format markdown --parent 123456 < notes.md
@@ -297,9 +301,10 @@ flowchart TD
 | `label add`, `label remove` | `write:confluence-content` |
 | `property set`, `property delete` | `read:page:confluence`, `write:page:confluence` |
 | `attachment list` | `read:attachment:confluence` |
+| `attachment download` | `read:attachment:confluence`, `readonly:content.attachment:confluence` |
 | `attachment upload` | `write:confluence-file` |
 
-API별 scope는 Atlassian의 [Jira Software](https://developer.atlassian.com/cloud/jira/software/rest/), [Confluence v2](https://developer.atlassian.com/cloud/confluence/rest/v2/intro/), [Confluence v1](https://developer.atlassian.com/cloud/confluence/rest/v1/intro/) 문서에 있습니다. v1을 쓰는 명령은 `search`, `label add`, `label remove`, `attachment upload`입니다.
+API별 scope는 Atlassian의 [Jira Software](https://developer.atlassian.com/cloud/jira/software/rest/), [Confluence v2](https://developer.atlassian.com/cloud/confluence/rest/v2/intro/), [Confluence v1](https://developer.atlassian.com/cloud/confluence/rest/v1/intro/) 문서에 있습니다. v1을 쓰는 명령은 `search`, `label add`, `label remove`, `attachment upload`이고, `attachment download`는 일부만 v1을 씁니다.
 
 </details>
 
