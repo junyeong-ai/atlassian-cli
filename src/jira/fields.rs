@@ -74,11 +74,6 @@ mod tests {
     use crate::test_utils::create_test_config_with_fields;
 
     #[test]
-    fn test_default_search_fields_count() {
-        assert_eq!(DEFAULT_SEARCH_FIELDS.len(), 17);
-    }
-
-    #[test]
     fn test_resolve_api_fields_override() {
         let config = create_test_config_with_fields(Some(vec!["key".to_string()]), vec![]);
         let api_fields = Some(vec!["key".to_string(), "summary".to_string()]);

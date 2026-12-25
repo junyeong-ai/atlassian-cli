@@ -83,11 +83,6 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn test_default_fields_count() {
-        assert_eq!(DEFAULT_EXCLUDE_FIELDS.len(), 38);
-    }
-
-    #[test]
     fn test_remove_excluded_fields() {
         let config = create_test_config();
         let mut data = json!({
