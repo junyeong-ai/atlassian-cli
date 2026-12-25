@@ -120,9 +120,10 @@ impl<T> std::fmt::Display for Keychain<T> {
 /// has no profile for.
 ///
 /// Nothing store-shaped may be carried back out. An `Entry` looks like data and
-/// is not: on Linux, reading one blocks on the session bus through a private
-/// tokio runtime, and `Runtime::block_on` panics on a thread already driving
-/// futures. Whatever a caller needs from an entry is read inside `op`.
+/// is not: on Linux, reading one blocks its thread until the session bus
+/// answers, and the connection is served by this runtime, so a read on one of
+/// its workers can wait for itself. Whatever a caller needs from an entry is
+/// read inside `op`.
 async fn keychain<T, F>(access: KeychainAccess, op: F) -> Keychain<T>
 where
     F: FnOnce() -> std::result::Result<T, KeyringError> + Send + 'static,

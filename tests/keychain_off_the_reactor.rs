@@ -1,11 +1,12 @@
 //! A keychain entry is not data, and reading one may block.
 //!
 //! On Linux the Secret Service store answers `get_specifiers` over the session
-//! bus, through a private tokio runtime whose `block_on` panics on a thread
-//! that is already driving futures. `stored_profiles` therefore has to read
-//! every entry inside the blocking closure rather than carrying entries back
-//! out of it. `keyring_core::mock` cannot show that — its credentials are plain
-//! fields — so this store blocks the way the real one does.
+//! bus, blocking its thread until the reply arrives. `stored_profiles`
+//! therefore has to read every entry inside the blocking closure rather than
+//! carrying entries back out of it. `keyring_core::mock` cannot show that — its
+//! credentials are plain fields — so this store blocks through a tokio runtime
+//! of its own, which panics on a thread already driving futures and so turns a
+//! read in the wrong place into a failure instead of a hang.
 //!
 //! Its own test binary: the store is process-global, and the unit tests share a
 //! mock that this one would replace.
@@ -41,8 +42,7 @@ impl CredentialApi for BlockingCred {
         Ok(None)
     }
 
-    /// What the Secret Service wrapper does: answer by way of a blocking call
-    /// into another runtime.
+    /// Answers by way of a blocking call, as the Secret Service wrapper does.
     fn get_specifiers(&self) -> Option<(String, String)> {
         tokio::runtime::Builder::new_current_thread()
             .build()
