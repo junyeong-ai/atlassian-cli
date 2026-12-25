@@ -100,6 +100,7 @@ atlassian-cli confluence comment list 123456 --format markdown
 
 # Write
 atlassian-cli confluence create TEAM "Design notes" - --format markdown --parent 123456 < notes.md
+atlassian-cli confluence edit 123456 '[{"old":"Draft","new":"Final"}]'
 atlassian-cli confluence update 123456 "Design notes" - --format markdown --base-version 7 < notes.md
 atlassian-cli confluence comment add 123456 "Looks **good**" --format markdown
 atlassian-cli confluence attachment upload 123456 ./diagram.png
@@ -108,7 +109,9 @@ atlassian-cli confluence property set 123456 review '{"status":"done"}'
 atlassian-cli confluence delete 123456 --yes           # moves the page to the trash
 ```
 
-`--base-version` is the `version.number` you read. If someone saved after it, the update is refused with 409 instead of overwriting their change.
+- **`edit`** replaces text in the page's storage format and keeps the rest, macros included. Each `old` must occur exactly once. Several edits are saved as one version, or not at all.
+- **`update`** replaces the whole body. `--base-version` is the `version.number` you read.
+- If someone saved in between, both are refused with 409 instead of overwriting their change.
 
 ### Input and output
 
@@ -116,7 +119,8 @@ atlassian-cli confluence delete 123456 --yes           # moves the page to the t
 |---|---|
 | Results | JSON on stdout, except `config show` (TOML) and `completions` (a shell script) |
 | Lists | `{"items": [...]}` |
-| New issue or page | its identifiers and the `url` it opens at in a browser |
+| Page and comment bodies | `body`, a string in the format asked for |
+| New issue or page | its identifiers and the `url` it opens at in a browser. `confluence get` returns the `url` too |
 | Long bodies | `-` as the body argument reads standard input. A `<<'EOF'` heredoc needs no escaping and has no size limit. Empty input is refused |
 | Root options | `--pretty`, `--profile` and `--config` go before the subcommand |
 
@@ -144,7 +148,7 @@ atlassian-cli confluence delete 123456 --yes           # moves the page to the t
 - Write Confluence macros with `--format storage`.
 
 > [!CAUTION]
-> A Markdown read is a view. Macros, mentions and layouts become placeholder text, and writing it back replaces the originals with that text. Edit such bodies as `adf` or `storage`.
+> A Markdown read is a view. Macros, mentions and layouts become placeholder text, and writing it back replaces the originals with that text. Change part of a page with `confluence edit`, and edit such a Jira body as `adf`.
 
 ---
 
@@ -281,7 +285,8 @@ flowchart TD
 | `search` | `search:confluence` (add `read:confluence-content.all` if expanding bodies is refused) |
 | `get`, `label list`, `property list` | `read:page:confluence` |
 | `create` | `write:page:confluence`, `read:space:confluence` |
-| `update` | `write:page:confluence`, and `read:page:confluence` without `--base-version` |
+| `edit` | `read:page:confluence`, `write:page:confluence` |
+| `update` | `write:page:confluence` |
 | `delete` | `delete:page:confluence` |
 | `children` | `read:hierarchical-content:confluence` |
 | `space` | `read:space:confluence` |

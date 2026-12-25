@@ -611,10 +611,20 @@ pub(crate) enum ConfluenceSubcommand {
         /// Format of the page body
         #[arg(long, value_enum, default_value_t)]
         format: ConfluenceFormat,
-        /// Version the new body was derived from, as `get` reported it; the
-        /// update is refused when the page has been saved since
+        /// Version the new body was derived from, the `version.number` that
+        /// `get` reported; the update is refused when the page has been saved
+        /// since
         #[arg(long, value_name = "VERSION")]
-        base_version: Option<u64>,
+        base_version: u64,
+    },
+    /// Replace text in a page's body and keep the rest of the page as it is
+    Edit {
+        page_id: String,
+        /// Replacements as a JSON array, saved together as one version —
+        /// '[{"old":"<p>Draft</p>","new":"<p>Final</p>"}]'. Each `old` is text
+        /// of the storage format that occurs exactly once; `-` reads the array
+        /// from standard input
+        edits: String,
     },
     /// List a page's direct children: pages, folders, whiteboards, databases and embeds
     Children { page_id: String },

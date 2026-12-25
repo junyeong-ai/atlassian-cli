@@ -13,7 +13,9 @@ use std::time::Duration;
 use tokio::time::sleep;
 
 mod pages;
-pub use pages::{create_page, delete_page, get_page, get_page_children, update_page};
+pub use pages::{
+    PageEdit, create_page, delete_page, edit_page, get_page, get_page_children, update_page,
+};
 mod content;
 pub use content::{
     add_label, delete_property, get_attachments, get_labels, get_properties, remove_label,
@@ -582,12 +584,11 @@ impl<'a> ThreadWalk<'a> {
 /// Unlike `v2_list_envelope` this does not filter: `ThreadWalk::admit` already
 /// filtered each comment before stamping the fields the walk determined, and
 /// filtering again here would remove exactly those.
-fn comment_envelope(items: Vec<Value>, as_markdown: bool) -> Value {
-    let mut envelope = json!({ "items": items });
-    if as_markdown && let Some(comments) = envelope["items"].as_array_mut() {
-        convert_comments_to_markdown(comments);
+fn comment_envelope(mut items: Vec<Value>, as_markdown: bool) -> Value {
+    for comment in &mut items {
+        render_body(comment, as_markdown);
     }
-    envelope
+    json!({ "items": items })
 }
 
 /// List a page's comments, replies included.
@@ -669,33 +670,11 @@ pub async fn get_comment(
 
     let mut data: Value = response.json().await?;
     filter::apply(&mut data, client.config());
-    if as_markdown {
-        convert_comments_to_markdown(std::slice::from_mut(&mut data));
-    }
+    render_body(&mut data, as_markdown);
     if let Some(object) = data.as_object_mut() {
         object.insert("location".into(), json!(family.label()));
     }
     Ok(data)
-}
-
-/// Read the current `version.number` of a versioned v2 resource (page or
-/// comment). v2 writes that bump a resource require the next version number, so
-/// every updater reads the current one through this single helper instead of
-/// re-implementing the GET. `include-version=true` is requested explicitly
-/// because the page endpoint omits the version object otherwise; endpoints that
-/// always include it ignore the redundant query param.
-async fn fetch_version_number(client: &ApiClient, url: &str) -> Result<u64> {
-    let request = client
-        .get(Service::Confluence, url)
-        .await?
-        .header("Accept", "application/json")
-        .query(&[("include-version", "true")]);
-    let response = client.execute("fetch current version", request).await?;
-
-    let data: Value = response.json().await?;
-    data["version"]["number"]
-        .as_u64()
-        .ok_or_else(|| anyhow::anyhow!("Failed to read current version number"))
 }
 
 /// Fetch every page of a Confluence v2 list endpoint, following the
@@ -818,13 +797,19 @@ pub async fn add_comment(
 }
 
 /// Update a footer comment's body. v2 requires the next version number, so the
-/// current one is read first (same pattern as `update_page`).
+/// current one is read first.
 pub async fn update_comment(comment_id: &str, body: &str, client: &ApiClient) -> Result<Value> {
     let url = format!(
         "/wiki/api/v2/footer-comments/{}",
         encode_path_segment(comment_id)
     );
-    let next_version = fetch_version_number(client, &url).await? + 1;
+    let request = client
+        .get(Service::Confluence, &url)
+        .await?
+        .header("Accept", "application/json");
+    let response = client.execute("read comment version", request).await?;
+    let current: Value = response.json().await?;
+    let next_version = require_u64(&current, "/version/number", "read comment version")? + 1;
 
     let request_body = json!({
         "version": { "number": next_version },
@@ -889,34 +874,35 @@ fn extract_content_from_results(data: &mut Value, as_markdown: bool) -> Result<V
                 content["url"] = url.into();
             }
 
-            if as_markdown
-                && let Some(html) = content
-                    .get("body")
-                    .and_then(|b| b.get("storage"))
-                    .and_then(|s| s.get("value"))
-                    .and_then(|v| v.as_str())
-                    .map(|s| s.to_string())
-            {
-                content["body"]["storage"]["value"] = Value::String(confluence_to_markdown(&html));
-            }
-
+            render_body(&mut content, as_markdown);
             content
         })
         .collect())
 }
 
-fn convert_comments_to_markdown(comments: &mut [Value]) {
-    for item in comments {
-        let Some(body) = item
-            .get_mut("body")
-            .and_then(|b| b.get_mut("storage"))
-            .and_then(|s| s.get_mut("value"))
-        else {
-            continue;
-        };
-        if let Some(html) = body.as_str().map(|s| s.to_string()) {
-            *body = Value::String(confluence_to_markdown(&html));
-        }
+/// Give a page or comment its `body` as text, in the format asked for.
+///
+/// Confluence nests the text as `body.{representation}.value`. A search that
+/// expanded a representation besides storage keeps that object, where the names
+/// are what tells the texts apart.
+fn render_body(content: &mut Value, as_markdown: bool) {
+    let Some(body) = content.get_mut("body").and_then(Value::as_object_mut) else {
+        return;
+    };
+    let only_storage = body
+        .keys()
+        .all(|name| name == "storage" || name.starts_with('_'));
+    let Some(text) = body
+        .get_mut("storage")
+        .and_then(|storage| storage.get_mut("value"))
+    else {
+        return;
+    };
+    if as_markdown && let Some(storage) = text.as_str() {
+        *text = confluence_to_markdown(storage).into();
+    }
+    if only_storage {
+        content["body"] = text.take();
     }
 }
 

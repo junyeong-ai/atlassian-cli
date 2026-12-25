@@ -11,8 +11,8 @@ allowed-tools: Bash(atlassian-cli *)
 
 ## Before you write
 
-- **A Markdown read is a view.** Macros, mentions, layouts and Jira attachments become placeholders, and writing that Markdown back replaces them with literal text. Edit a body that holds such content in its stored representation (`--format adf` or `storage`, the defaults) and change only what the edit needs.
-- **A page update overwrites whatever is current.** Read the page, change the body, and write it with `--base-version` set to the `version.number` you read. A `409` means someone saved in between: re-read, reapply the edit and retry. If the version is still the one you sent, the space requires approval for edits; report that instead of retrying.
+- **A Markdown read is a view.** Macros, mentions, layouts and Jira attachments become placeholders, and writing that Markdown back replaces them with literal text. Change part of a page with `confluence edit`, which leaves the rest as stored. Change a Jira body that holds such content as ADF, the default format.
+- **`confluence update` replaces the whole body.** Its `--base-version` is the `version.number` of the read your body came from. A `409`, from `edit` too, means someone saved in between: re-read, reapply and retry. If the version is still the one you sent, the space requires approval for edits; report that instead of retrying.
 - **`jira delete` is permanent**, and `--delete-subtasks` takes the subtasks with it. `confluence delete` moves the page to the trash.
 - **A write that returned 429 may already have been applied.** Check whether it took effect before sending it again.
 - `auth logout`, `self uninstall` and `self skill remove` are for the user to ask for: only a person at a browser can restore an OAuth session.
@@ -64,12 +64,16 @@ atlassian-cli jira worklog add PROJ-123 "2h 30m" --started 2026-08-22T09:30:00.0
 atlassian-cli confluence search "text ~ deploy AND space = TEAM" --limit 20
 atlassian-cli confluence get 12345 --format markdown
 atlassian-cli confluence create SPACE "Title" - --parent 12345 --format markdown < page.md
+atlassian-cli confluence edit 12345 - <<'EOF'
+[{"old": "<td>Draft</td>", "new": "<td>Final</td>"}]
+EOF
 atlassian-cli confluence update 12345 "Title" - --base-version 7 --format markdown < page.md
 atlassian-cli confluence comment add 12345 "Looks **good**" --reply-to 67890 --format markdown
 atlassian-cli confluence property set 12345 review '{"status":"done"}'
 atlassian-cli confluence attachment upload 12345 ./diagram.png --minor
 ```
 
+- `body` is a string in the format asked for. `confluence get 12345 | jq -r .body > page.html` keeps a long page out of the conversation while you find the text an `edit` names, which has to match the storage format, entities such as `&rsquo;` included.
 - A search returns matches with an `excerpt`, not bodies; add `--format markdown` or `--expand body.storage`, or read the page.
 - `comment list` and `comment add` take the page id; `get`, `replies`, `update` and `delete` take the comment id. `get` and `replies` look among footer comments unless given `--location inline`, and the wrong family answers 404.
 - `comment list` returns one flat list of both families and every reply. `parentCommentId` and `depth` carry the threads, and inline entries carry `resolutionStatus`. Writes reach footer comments only.
@@ -82,7 +86,7 @@ atlassian-cli confluence attachment upload 12345 ./diagram.png --minor
 - `warnings` on a `jira search` means Jira ignored part of the query, such as a status that does not exist, so the items are empty or wrong. Fix the query before using them.
 - A search page carries `nextPageToken`; pass it as `--page-token`, and stop at `null`, not at a short page. `--all` follows every page whatever `--limit` says, and `--all --stream` writes JSONL.
 - A `projects_filter` or `spaces_filter` on the profile is added to queries that name no project or space, so a search can miss results outside it. Name one to search elsewhere.
-- `jira create` and `confluence create` return the new `url`; give the user that.
+- `jira create`, `confluence create` and `confluence get` return the `url` people open; give the user that.
 - A failure is one JSON object on stderr with `status`, `operation`, Atlassian's body as `details`, and a `hint` when the remedy is known. Exit codes: `1` generic, `2` usage, `3` authentication or no credential, `4` not found, `5` rate limited, `6` server error. `--stream` can fail after printing results, so check the code.
 - Reads already retry a 429. Before repeating one, wait `retryAfterSeconds`, or from two seconds doubling when it is absent; when that runs to minutes, stop and report `rateLimitReason`.
 

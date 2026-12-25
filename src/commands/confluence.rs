@@ -72,6 +72,16 @@ pub(crate) async fn run(
             )
             .await
         }
+        ConfluenceSubcommand::Edit { page_id, edits } => {
+            let edits: Vec<confluence::PageEdit> = serde_json::from_str(&read_body(edits).await?)
+                .map_err(|e| {
+                anyhow::anyhow!(
+                    "Invalid JSON for the edits: {}. Example: [{{\"old\":\"Draft\",\"new\":\"Final\"}}]",
+                    e
+                )
+            })?;
+            confluence::edit_page(&page_id, &edits, client).await
+        }
         ConfluenceSubcommand::Children { page_id } => {
             confluence::get_page_children(&page_id, client).await
         }

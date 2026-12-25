@@ -1003,6 +1003,7 @@ Commands:
   get         Fetch a single page by ID
   create      Create a page
   update      Replace a page's title and body
+  edit        Replace text in a page's body and keep the rest of the page as it is
   children    List a page's direct children: pages, folders, whiteboards, databases and embeds
   comment     Read a page's comments and threads, or write footer comments
   label       List, add, or remove labels on a page
@@ -1123,7 +1124,7 @@ Options:
 ```text
 Replace a page's title and body
 
-Usage: atlassian-cli confluence update [OPTIONS] <PAGE_ID> <TITLE> <CONTENT>
+Usage: atlassian-cli confluence update [OPTIONS] --base-version <VERSION> <PAGE_ID> <TITLE> <CONTENT>
 
 Arguments:
   <PAGE_ID>
@@ -1149,10 +1150,29 @@ Options:
           [default: storage]
 
       --base-version <VERSION>
-          Version the new body was derived from, as `get` reported it; the update is refused when the page has been saved since
+          Version the new body was derived from, the `version.number` that `get` reported; the update is refused when the page has been saved since
 
   -h, --help
           Print help (see a summary with '-h')
+```
+
+## `atlassian-cli confluence edit`
+
+```text
+Replace text in a page's body and keep the rest of the page as it is
+
+Usage: atlassian-cli confluence edit <PAGE_ID> <EDITS>
+
+Arguments:
+  <PAGE_ID>
+
+
+  <EDITS>
+          Replacements as a JSON array, saved together as one version — '[{"old":"<p>Draft</p>","new":"<p>Final</p>"}]'. Each `old` is text of the storage format that occurs exactly once; `-` reads the array from standard input
+
+Options:
+  -h, --help
+          Print help
 ```
 
 ## `atlassian-cli confluence children`

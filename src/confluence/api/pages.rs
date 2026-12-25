@@ -1,17 +1,27 @@
-use super::{
-    fetch_all_v2_results, fetch_version_number, resolve_space_id, v2_list_envelope, web_url,
-};
+use super::{fetch_all_v2_results, render_body, resolve_space_id, v2_list_envelope, web_url};
 use crate::client::{ApiClient, Service};
 use crate::filter;
 use crate::http_utils::encode_path_segment;
-use crate::markdown::confluence_to_markdown;
 use crate::response::{require_field, require_u64};
-use anyhow::Result;
+use anyhow::{Context, Result};
+use serde::Deserialize;
 use serde_json::{Value, json};
 
-/// A page with its storage body and version, the version an edit's
-/// `--base-version` names.
+/// A page with its body, the address people open it at, and its version, the
+/// one an update's `--base-version` names.
 pub async fn get_page(page_id: &str, as_markdown: bool, client: &ApiClient) -> Result<Value> {
+    let mut data = read_page(page_id, client).await?;
+    let url = web_url(&data["_links"], &data["_links"]["webui"]);
+    filter::apply(&mut data, client.config());
+    render_body(&mut data, as_markdown);
+    if let Some(url) = url {
+        data["url"] = url.into();
+    }
+    Ok(data)
+}
+
+/// A page as Confluence returns it, its body in storage format.
+async fn read_page(page_id: &str, client: &ApiClient) -> Result<Value> {
     let url = format!("/wiki/api/v2/pages/{}", encode_path_segment(page_id));
 
     let request = client
@@ -21,14 +31,7 @@ pub async fn get_page(page_id: &str, as_markdown: bool, client: &ApiClient) -> R
         .query(&[("body-format", "storage"), ("include-version", "true")]);
     let response = client.execute("get page", request).await?;
 
-    let mut data: Value = response.json().await?;
-    filter::apply(&mut data, client.config());
-
-    if as_markdown {
-        convert_page_to_markdown(&mut data);
-    }
-
-    Ok(data)
+    response.json().await.map_err(Into::into)
 }
 
 /// The page's direct children in the content tree: pages, folders,
@@ -95,26 +98,21 @@ pub async fn create_page(
 
 /// Replace a page's title and body.
 ///
-/// `base_version` is the version the new content was derived from. Given, the
-/// update claims the version after it, and Confluence refuses the write with a
-/// 409 when someone else saved in between; omitted, the update overwrites
-/// whatever version is current.
+/// `base_version` is the version the new content was derived from. The update
+/// claims the version after it, so Confluence refuses the write with a 409 when
+/// someone else saved in between.
 pub async fn update_page(
     page_id: &str,
     title: &str,
     content: &str,
     parent_id: Option<&str>,
-    base_version: Option<u64>,
+    base_version: u64,
     client: &ApiClient,
 ) -> Result<Value> {
     let url = format!("/wiki/api/v2/pages/{}", encode_path_segment(page_id));
-    let current = match base_version {
-        Some(version) => version,
-        None => fetch_version_number(client, &url).await?,
-    };
-    let next_version = current
+    let next_version = base_version
         .checked_add(1)
-        .ok_or_else(|| anyhow::anyhow!("page version {current} has no successor"))?;
+        .ok_or_else(|| anyhow::anyhow!("page version {base_version} has no successor"))?;
 
     // `status: "current"` is part of the v2 update contract and keeps the page
     // published; this CLI only edits live pages, so it is always "current".
@@ -147,8 +145,57 @@ pub async fn update_page(
     let data: Value = response.json().await?;
     Ok(json!({
         "id": require_field(&data, "/id", "update page")?,
-        "version": require_u64(&data, "/version/number", "update page")?,
+        "version": { "number": require_u64(&data, "/version/number", "update page")? },
     }))
+}
+
+/// One replacement in a page's storage body.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageEdit {
+    pub old: String,
+    pub new: String,
+}
+
+impl PageEdit {
+    /// `body` with `old` replaced. Refused unless `old` names one place, since
+    /// nothing else tells which of several was meant.
+    fn apply(&self, body: &str) -> Result<String> {
+        let Some(first) = self.old.chars().next() else {
+            anyhow::bail!("`old` is empty");
+        };
+        let Some(start) = body.find(&self.old) else {
+            anyhow::bail!("`old` is not in the page's storage format");
+        };
+        if body[start + first.len_utf8()..].contains(&self.old) {
+            anyhow::bail!("`old` is in the page more than once; include more of what surrounds it");
+        }
+        let end = start + self.old.len();
+        Ok(format!("{}{}{}", &body[..start], self.new, &body[end..]))
+    }
+}
+
+/// Replace text in a page's storage body and leave everything else on the page
+/// as it is. The edits apply in order and are saved as one version, or not at
+/// all.
+pub async fn edit_page(page_id: &str, edits: &[PageEdit], client: &ApiClient) -> Result<Value> {
+    if edits.is_empty() {
+        anyhow::bail!("Failed to edit page: no edits given");
+    }
+    let page = read_page(page_id, client).await?;
+    let text = |pointer| match require_field(&page, pointer, "get page")? {
+        Value::String(text) => Ok(text),
+        other => anyhow::bail!("get page succeeded but its '{pointer}' was not a string: {other}"),
+    };
+    let title = text("/title")?;
+    let version = require_u64(&page, "/version/number", "get page")?;
+    let mut body = text("/body/storage/value")?;
+    for (index, edit) in edits.iter().enumerate() {
+        body = edit.apply(&body).with_context(|| {
+            format!("Failed to edit page: edit {} of {}", index + 1, edits.len())
+        })?;
+    }
+    update_page(page_id, &title, &body, None, version, client).await
 }
 
 /// Move a page to the Confluence trash (v2 `DELETE` is recoverable, unlike
@@ -161,17 +208,4 @@ pub async fn delete_page(page_id: &str, client: &ApiClient) -> Result<Value> {
     client.execute("delete page", request).await?;
 
     Ok(json!({}))
-}
-
-fn convert_page_to_markdown(data: &mut Value) {
-    let Some(body) = data
-        .get_mut("body")
-        .and_then(|b| b.get_mut("storage"))
-        .and_then(|s| s.get_mut("value"))
-    else {
-        return;
-    };
-    if let Some(html) = body.as_str().map(|s| s.to_string()) {
-        *body = Value::String(confluence_to_markdown(&html));
-    }
 }

@@ -273,7 +273,16 @@ fn refusal(arguments: &[&str]) -> String {
 #[test]
 fn a_body_read_from_empty_standard_input_is_refused() {
     for arguments in [
-        ["confluence", "update", "123", "Title", "-"].as_slice(),
+        [
+            "confluence",
+            "update",
+            "123",
+            "Title",
+            "-",
+            "--base-version",
+            "1",
+        ]
+        .as_slice(),
         &[
             "jira", "comment", "add", "PROJ-1", "-", "--format", "markdown",
         ],

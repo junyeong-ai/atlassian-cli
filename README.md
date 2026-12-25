@@ -100,6 +100,7 @@ atlassian-cli confluence comment list 123456 --format markdown
 
 # 쓰기
 atlassian-cli confluence create TEAM "설계 노트" - --format markdown --parent 123456 < notes.md
+atlassian-cli confluence edit 123456 '[{"old":"초안","new":"확정"}]'
 atlassian-cli confluence update 123456 "설계 노트" - --format markdown --base-version 7 < notes.md
 atlassian-cli confluence comment add 123456 "**좋습니다**" --format markdown
 atlassian-cli confluence attachment upload 123456 ./diagram.png
@@ -108,7 +109,9 @@ atlassian-cli confluence property set 123456 review '{"status":"done"}'
 atlassian-cli confluence delete 123456 --yes           # 페이지를 휴지통으로 이동
 ```
 
-`--base-version`에는 읽어 온 `version.number`를 넣습니다. 그 뒤에 다른 사람이 저장했다면 덮어쓰지 않고 409로 거부합니다.
+- **`edit`** — 페이지의 저장 형식(storage) 안에서 글자를 바꾸고, 매크로를 포함한 나머지는 그대로 둡니다. `old`는 페이지에 정확히 한 번 나와야 합니다. 여러 개를 주면 한 버전으로 함께 저장하고, 하나라도 맞지 않으면 아무것도 저장하지 않습니다.
+- **`update`** — 본문 전체를 바꿉니다. `--base-version`에는 읽어 온 `version.number`를 넣습니다.
+- 그 사이에 다른 사람이 저장했다면 둘 다 덮어쓰지 않고 409로 거부합니다.
 
 ### 입력과 출력
 
@@ -116,7 +119,8 @@ atlassian-cli confluence delete 123456 --yes           # 페이지를 휴지통�
 |---|---|
 | 결과 | stdout에 JSON. `config show`(TOML)와 `completions`(셸 스크립트)만 예외 |
 | 목록 | `{"items": [...]}` |
-| 새 이슈·페이지 | 식별자와 브라우저 주소 `url` |
+| 페이지·댓글 본문 | 요청한 형식의 문자열 `body` |
+| 새 이슈·페이지 | 식별자와 브라우저 주소 `url`. `confluence get`도 `url`을 반환 |
 | 긴 본문 | 본문 인자에 `-`를 주면 표준 입력에서 읽음. `<<'EOF'` heredoc은 이스케이프가 필요 없고 크기 제한도 없음. 빈 입력은 거부 |
 | 루트 옵션 | `--pretty`, `--profile`, `--config`는 하위 명령 앞에 둠 |
 
@@ -144,7 +148,7 @@ atlassian-cli confluence delete 123456 --yes           # 페이지를 휴지통�
 - Confluence 매크로는 `--format storage`로 씁니다.
 
 > [!CAUTION]
-> Markdown으로 읽은 본문은 보기용입니다. 매크로·멘션·레이아웃은 자리 표시 텍스트로 바뀌며, 그대로 다시 쓰면 원래 요소가 그 텍스트로 대체됩니다. 이런 본문은 `adf`나 `storage`로 편집합니다.
+> Markdown으로 읽은 본문은 보기용입니다. 매크로·멘션·레이아웃은 자리 표시 텍스트로 바뀌며, 그대로 다시 쓰면 원래 요소가 그 텍스트로 대체됩니다. 페이지의 일부는 `confluence edit`로 바꾸고, 이런 Jira 본문은 `adf`로 편집합니다.
 
 ---
 
@@ -281,7 +285,8 @@ flowchart TD
 | `search` | `search:confluence` (본문 확장이 거부되면 `read:confluence-content.all` 추가) |
 | `get`, `label list`, `property list` | `read:page:confluence` |
 | `create` | `write:page:confluence`, `read:space:confluence` |
-| `update` | `write:page:confluence`, `--base-version`이 없으면 `read:page:confluence`도 |
+| `edit` | `read:page:confluence`, `write:page:confluence` |
+| `update` | `write:page:confluence` |
 | `delete` | `delete:page:confluence` |
 | `children` | `read:hierarchical-content:confluence` |
 | `space` | `read:space:confluence` |

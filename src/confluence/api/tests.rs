@@ -123,7 +123,7 @@ async fn integ_search_under_markdown_reads_the_bodies_it_converts() {
     let result = search("type = page", 10, None, None, true, &client)
         .await
         .unwrap();
-    assert_eq!(result["items"][0]["body"]["storage"]["value"], "**Hi**");
+    assert_eq!(result["items"][0]["body"], "**Hi**");
     assert_eq!(result["nextPageToken"], Value::Null);
 }
 
@@ -570,118 +570,163 @@ async fn integ_create_page_nests_under_parent() {
     assert_eq!(result["id"], "pid");
 }
 
-#[tokio::test]
-async fn integ_update_page_reads_version_then_puts() {
-    let server = MockServer::start().await;
-    Mock::given(method("GET"))
-        .and(path("/wiki/api/v2/pages/12345"))
-        .respond_with(
-            ResponseTemplate::new(200).set_body_json(json!({ "version": { "number": 5 } })),
-        )
-        .expect(1)
-        .mount(&server)
-        .await;
+/// Answers a page's `PUT` as Confluence does, once, for exactly `body`.
+async fn mount_page_update(server: &MockServer, body: Value) {
+    let version = body["version"].clone();
     Mock::given(method("PUT"))
         .and(path("/wiki/api/v2/pages/12345"))
-        .and(body_json(json!({
+        .and(body_json(body))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({ "id": "12345", "version": version })),
+        )
+        .expect(1)
+        .mount(server)
+        .await;
+}
+
+/// The update claims the version after the one its body came from, without
+/// reading the page: a save made in between is Confluence's to refuse.
+#[tokio::test]
+async fn integ_update_page_claims_the_version_after_its_base() {
+    for parent in [None, Some("777")] {
+        let server = MockServer::start().await;
+        let mut body = json!({
             "id": "12345",
             "status": "current",
             "title": "Updated",
             "body": { "representation": "storage", "value": "<p>y</p>" },
             "version": { "number": 6 }
-        })))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "id": "12345", "version": { "number": 6 }
-        })))
-        .expect(1)
-        .mount(&server)
-        .await;
+        });
+        if let Some(parent) = parent {
+            body["parentId"] = json!(parent);
+        }
+        mount_page_update(&server, body).await;
 
-    let client = mock_client(server.uri());
-    let result = update_page("12345", "Updated", "<p>y</p>", None, None, &client)
-        .await
-        .unwrap();
-    assert_eq!(result, json!({ "id": "12345", "version": 6 }));
+        let client = mock_client(server.uri());
+        let result = update_page("12345", "Updated", "<p>y</p>", parent, 5, &client)
+            .await
+            .unwrap();
+        assert_eq!(result, json!({ "id": "12345", "version": { "number": 6 } }));
+    }
 }
 
-#[tokio::test]
-async fn integ_update_page_reparents_when_parent_given() {
-    let server = MockServer::start().await;
+async fn mount_page(server: &MockServer, storage: &str) {
     Mock::given(method("GET"))
         .and(path("/wiki/api/v2/pages/12345"))
-        .respond_with(
-            ResponseTemplate::new(200).set_body_json(json!({ "version": { "number": 5 } })),
-        )
-        .mount(&server)
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "12345",
+            "title": "Runbook",
+            "body": { "storage": { "representation": "storage", "value": storage } },
+            "version": { "number": 8 },
+            "_links": {
+                "base": "https://example.atlassian.net/wiki",
+                "webui": "/spaces/OPS/pages/12345/Runbook"
+            }
+        })))
+        .mount(server)
         .await;
-    // `--parent` adds `parentId` to the PUT body; body_json is exact, so the
-    // sibling test above (no parentId) and this one together pin both paths.
-    Mock::given(method("PUT"))
-        .and(path("/wiki/api/v2/pages/12345"))
-        .and(body_json(json!({
+}
+
+fn page_edit(old: &str, new: &str) -> PageEdit {
+    PageEdit {
+        old: old.into(),
+        new: new.into(),
+    }
+}
+
+/// Everything the edits do not name reaches Confluence as it was read, a
+/// macro included, and all of them are one version.
+#[tokio::test]
+async fn integ_edit_page_changes_only_what_it_names() {
+    let server = MockServer::start().await;
+    let page = |state: &str, owner: &str| {
+        format!(
+            "<p>{state}</p><ac:structured-macro ac:name=\"toc\"/><p>담당 {owner}</p><p>Draft 2</p>"
+        )
+    };
+    mount_page(&server, &page("Draft", "미정")).await;
+    mount_page_update(
+        &server,
+        json!({
             "id": "12345",
             "status": "current",
-            "title": "Updated",
-            "body": { "representation": "storage", "value": "<p>y</p>" },
-            "version": { "number": 6 },
-            "parentId": "777"
-        })))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "id": "12345", "version": { "number": 6 }
-        })))
-        .expect(1)
-        .mount(&server)
-        .await;
+            "title": "Runbook",
+            "body": { "representation": "storage", "value": page("Final", "플랫폼팀") },
+            "version": { "number": 9 }
+        }),
+    )
+    .await;
 
-    let client = mock_client(server.uri());
-    let result = update_page("12345", "Updated", "<p>y</p>", Some("777"), None, &client)
+    let edits = [
+        page_edit("<p>Draft</p>", "<p>Final</p>"),
+        page_edit("미정", "플랫폼팀"),
+    ];
+    let result = edit_page("12345", &edits, &mock_client(server.uri()))
         .await
         .unwrap();
-    assert_eq!(result["version"], 6);
+    assert_eq!(result["version"]["number"], 9);
 }
 
-/// A caller naming the version its edit came from claims the next one without
-/// reading the page again, so a save made in between is Confluence's to refuse
-/// rather than this update's to overwrite.
+/// An edit that names no place, or more than one, saves nothing, the edits
+/// before it included.
 #[tokio::test]
-async fn integ_update_page_on_a_base_version_claims_its_successor_without_rereading() {
+async fn integ_edit_page_refuses_text_that_does_not_name_one_place() {
     let server = MockServer::start().await;
-    Mock::given(method("GET"))
+    mount_page(&server, "<p>aaa</p><p>once</p>").await;
+    Mock::given(method("PUT"))
         .respond_with(ResponseTemplate::new(200))
         .expect(0)
         .mount(&server)
         .await;
-    Mock::given(method("PUT"))
-        .and(path("/wiki/api/v2/pages/12345"))
-        .and(body_string_contains(r#""version":{"number":4}"#))
-        .respond_with(ResponseTemplate::new(409).set_body_json(json!({
-            "errors": [{ "title": "Version must be incremented when updating a page. Current Version: [5]. Provided version: [4]" }]
-        })))
-        .expect(1)
-        .mount(&server)
-        .await;
+    let client = mock_client(server.uri());
 
-    let err = update_page(
-        "12345",
-        "T",
-        "<p>y</p>",
-        None,
-        Some(3),
-        &mock_client(server.uri()),
-    )
-    .await
-    .unwrap_err();
+    for (old, reason) in [
+        ("gone", "not in the page"),
+        ("aa", "more than once"),
+        ("", "empty"),
+    ] {
+        let edits = [page_edit("once", "twice"), page_edit(old, "x")];
+        let error = format!(
+            "{:#}",
+            edit_page("12345", &edits, &client).await.unwrap_err()
+        );
+        assert!(error.contains("edit 2 of 2"), "{old:?}: {error}");
+        assert!(error.contains(reason), "{old:?}: {error}");
+    }
+    assert!(edit_page("12345", &[], &client).await.is_err());
+}
 
-    let api = err.downcast_ref::<crate::ApiError>().expect("an API error");
-    assert_eq!(api.status.as_u16(), 409);
-    let details = api.details().expect("the conflict's JSON body");
-    assert!(
-        details["errors"][0]["title"]
-            .as_str()
-            .unwrap()
-            .contains("Current Version: [5]"),
-        "{details}"
-    );
+/// A page reads with its body as text in the format asked for, and with the
+/// address and version a caller goes on with.
+#[tokio::test]
+async fn integ_get_page_reports_its_body_as_text_and_its_address() {
+    let server = MockServer::start().await;
+    mount_page(&server, "<p><strong>Hi</strong></p>").await;
+    let client = mock_client(server.uri());
+
+    for (as_markdown, body) in [(false, "<p><strong>Hi</strong></p>"), (true, "**Hi**")] {
+        let page = get_page("12345", as_markdown, &client).await.unwrap();
+        assert_eq!(page["body"], body);
+        assert_eq!(page["version"]["number"], 8);
+        assert_eq!(
+            page["url"],
+            "https://example.atlassian.net/wiki/spaces/OPS/pages/12345/Runbook"
+        );
+    }
+}
+
+/// A search that expands a second representation keeps both under their names.
+#[test]
+fn a_body_in_two_representations_keeps_their_names() {
+    let storage = json!({ "value": "<p><em>a</em></p>" });
+    let mut both = json!({ "body": { "storage": storage, "view": { "value": "<p>a</p>" } } });
+    render_body(&mut both, true);
+    assert_eq!(both["body"]["storage"]["value"], "*a*");
+    assert_eq!(both["body"]["view"]["value"], "<p>a</p>");
+
+    let mut one = json!({ "body": { "storage": storage, "_expandable": { "view": "" } } });
+    render_body(&mut one, false);
+    assert_eq!(one["body"], "<p><em>a</em></p>");
 }
 
 // --- Footer comment write -------------------------------------------
@@ -1563,9 +1608,7 @@ async fn integ_get_comments_converts_storage_at_every_depth() {
         .await
         .unwrap();
     for (index, word) in [(0, "world"), (1, "reply")] {
-        let body = result["items"][index]["body"]["storage"]["value"]
-            .as_str()
-            .unwrap();
+        let body = result["items"][index]["body"].as_str().unwrap();
         assert!(!body.contains("<p>"), "expected HTML stripped, got: {body}");
         assert!(body.contains(word), "expected text preserved, got: {body}");
     }
